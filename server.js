@@ -6,29 +6,7 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
-
-const GROUPS_SEED = {
-  Alpha: [
-    'NUXTEIN', 'RUBENYONAIQUER', 'ELLANOTEAMA4878', 'DAL__GNZ',
-    'SUPERFILTRO', 'XXZEROXX', 'RINTO', 'DEEMO',
-    'WERTERSTONE', 'TOROSAURIO-VALIENTE544 SIMIOL89', 'TOMAXI', 'NICOBULBA777'
-  ],
-  Beta: [
-    'black_the_whisper', 'King.Javii', 'samuelj010', 'Alexander',
-    'CromoEvergrand', 'jam45es', 'JFSN', 'Killandox',
-    'Kiro', 'Loki', 'Mate', 'Tiosanto'
-  ],
-  Gamma: [
-    'Awebo', '[Lord] ShenLong', 'Aaron', 'Benja_Drzke',
-    'Ernepro0809', 'Franquin03', 'iam_duque', 'Mijael',
-    'RayeCarp', 'Shaggy', 'Yeibrami', 'jokih'
-  ],
-  Omega: [
-    'Galardi_0202_', 'JoyBoy', 'zigurath', '_.juuustooo._',
-    'Flavionube', 'ironvzla', 'JorgeNitales42', 'Lucas64',
-    'PabloPX06', 'paco el taco', 'Rubin', 'Trikinho___07xd'
-  ]
-};
+const ADMIN_PIN = '9999'; // PIN de administrador
 
 const GROUP_COLORS = {
   Alpha: '#10b981',
@@ -37,31 +15,16 @@ const GROUP_COLORS = {
   Omega: '#f59e0b'
 };
 
-function seedPlayers() {
-  const list = [];
-  let idx = 1;
-  for (const [group, names] of Object.entries(GROUPS_SEED)) {
-    for (const name of names) {
-      list.push({ id: 'p' + idx++, name, group, color: GROUP_COLORS[group] });
-    }
-  }
-  return list;
-}
-
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(DB_FILE)) {
   const initDb = {
     version: 1,
-    players: seedPlayers(),
-    lockes: [{
-      id: 'l1',
-      name: 'Super N',
-      region: 'Teselia',
-      game: 'Pokémon Negro 2',
-      status: 'En curso',
-      rules: '• Primer Pokémon de cada ruta.\n• Mote obligatorio a cada captura.\n• Pokémon debilitado = muerto permanentemente.\n• No superar el nivel máximo del líder de gimnasio.\n• Cláusula de duplicados activa.'
-    }],
-    captures: [],
+    tournament: {
+      title: 'Torneo Oficial · MegaLockeros',
+      banner: 'https://unsplash.com',
+      description: 'Torneo oficial dividido en 4 grupos independientes (Alpha, Beta, Gamma y Omega). Enfrentamientos al mejor de 1 (BO1). Cada Pokémon debilitado al rival suma puntos en la tabla de tu grupo.'
+    },
+    players: [],
     deaths: [],
     matches: []
   };
@@ -89,6 +52,16 @@ function sendJson(res, code, data) {
   res.end(JSON.stringify(data));
 }
 
+function publicState(db) {
+  return {
+    version: db.version,
+    tournament: db.tournament,
+    players: db.players.map(({ pin, ...rest }) => rest),
+    deaths: db.deaths,
+    matches: db.matches
+  };
+}
+
 http.createServer((req, res) => {
   const u = new URL(req.url, `http://${req.headers.host}`);
   const p = u.pathname;
@@ -97,119 +70,142 @@ http.createServer((req, res) => {
     const db = readDb();
     const v = Number(u.searchParams.get('v') || 0);
     if (v && v === db.version) return sendJson(res, 200, { same: true });
-    return sendJson(res, 200, db);
+    return sendJson(res, 200, publicState(db));
   }
 
   let body = '';
   req.on('data', (c) => (body += c));
   req.on('end', () => {
-    const data = body ? JSON.parse(body) : {};
+    let data = {};
+    try { data = body ? JSON.parse(body) : {}; } catch {}
     const db = readDb();
 
-    if (p === '/api/players' && req.method === 'POST') {
-      const grp = data.group || 'Alpha';
-      const player = { id: 'p' + Date.now(), name: data.name, group: grp, color: data.color || GROUP_COLORS[grp] || '#10b981' };
+    // Registro e inicio de sesión con PIN de 4 dígitos
+    if (p === '/api/auth/register' && req.method === 'POST') {
+      const name = String(data.name || '').trim();
+      const group = ['Alpha', 'Beta', 'Gamma', 'Omega'].includes(data.group) ? data.group : 'Alpha';
+      const pin = String(data.pin || '').trim();
+      if (!name) return sendJson(res, 400, { error: 'Escribe un nombre de usuario' });
+      if (!/^\d{4}$/.test(pin)) return sendJson(res, 400, { error: 'La contraseña debe ser de exactamente 4 números' });
+      if (db.players.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+        return sendJson(res, 400, { error: 'Ese nombre ya existe, usa "Iniciar sesión"' });
+      }
+            const player = { id: 'p' + Date.now(), name, group, pin };
+
       db.players.push(player);
       writeDb(db);
-      return sendJson(res, 200, player);
+      const { pin: _, ...safe } = player;
+      return sendJson(res, 200, safe);
+    }
+
+    if (p === '/api/auth/login' && req.method === 'POST') {
+      const name = String(data.name || '').trim();
+      const pin = String(data.pin || '').trim();
+      const player = db.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!player) return sendJson(res, 400, { error: 'Usuario no encontrado' });
+      if (player.pin !== pin) return sendJson(res, 400, { error: 'PIN de 4 dígitos incorrecto' });
+      const { pin: _, ...safe } = player;
+      return sendJson(res, 200, safe);
+    }
+
+    if (p === '/api/auth/admin' && req.method === 'POST') {
+      if (String(data.pin || '') !== ADMIN_PIN) return sendJson(res, 400, { error: 'PIN de administrador incorrecto' });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Administración de jugadores y grupos
+    if (p.startsWith('/api/players/') && req.method === 'PATCH') {
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
+      const id = p.split('/').pop();
+      const pl = db.players.find((x) => x.id === id);
+      if (pl && ['Alpha', 'Beta', 'Gamma', 'Omega'].includes(data.group)) {
+        pl.group = data.group;
+        pl.color = GROUP_COLORS[data.group];
+      }
+      writeDb(db);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (p.startsWith('/api/players/') && req.method === 'DELETE') {
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
       const id = p.split('/').pop();
       db.players = db.players.filter((x) => x.id !== id);
-      db.captures = db.captures.filter((x) => x.playerId !== id);
       db.deaths = db.deaths.filter((x) => x.playerId !== id);
       db.matches = db.matches.filter((x) => x.a !== id && x.b !== id);
       writeDb(db);
       return sendJson(res, 200, { ok: true });
     }
 
-    if (p.startsWith('/api/lockes/') && req.method === 'PUT') {
-      const id = p.split('/').pop();
-      const l = db.lockes.find((x) => x.id === id);
-      if (l) Object.assign(l, data);
-      writeDb(db);
-      return sendJson(res, 200, l || {});
-    }
-
-    if (p === '/api/captures' && req.method === 'POST') {
-      let c = db.captures.find((x) => x.route === data.route && x.playerId === data.playerId);
-      if (c) Object.assign(c, data);
-      else {
-        c = { id: 'c' + Date.now(), alive: true, ...data };
-        db.captures.push(c);
-      }
-      writeDb(db);
-      return sendJson(res, 200, c);
-    }
-
-    if (p.startsWith('/api/captures/') && req.method === 'DELETE') {
-      const id = p.split('/').pop();
-      db.captures = db.captures.filter((x) => x.id !== id);
-      writeDb(db);
-      return sendJson(res, 200, { ok: true });
-    }
-
+    // Cementerio (Muertes indicando ruta)
     if (p === '/api/deaths' && req.method === 'POST') {
       const d = { id: 'd' + Date.now(), ts: Date.now(), ...data };
       db.deaths.unshift(d);
-      if (data.captureId) {
-        const c = db.captures.find((x) => x.id === data.captureId);
-        if (c) c.alive = false;
-      }
       writeDb(db);
       return sendJson(res, 200, d);
     }
 
     if (p.startsWith('/api/deaths/') && req.method === 'DELETE') {
       const id = p.split('/').pop();
-      const d = db.deaths.find((x) => x.id === id);
-      if (d?.captureId) {
-        const c = db.captures.find((x) => x.id === d.captureId);
-        if (c) c.alive = true;
-      }
       db.deaths = db.deaths.filter((x) => x.id !== id);
       writeDb(db);
       return sendJson(res, 200, { ok: true });
     }
 
+    // Configuración de Torneo (Admin)
+    if (p === '/api/tournament' && req.method === 'PUT') {
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
+      db.tournament = {
+        title: String(data.title || db.tournament.title),
+        banner: String(data.banner || ''),
+        description: String(data.description || '')
+      };
+      writeDb(db);
+      return sendJson(res, 200, db.tournament);
+    }
+
+    // Combates BO1 por grupo (Admin decide ganador y puntos por Pokémon derrotados)
     if (p === '/api/matches' && req.method === 'POST') {
-      const m = { id: 'm' + Date.now(), ts: Date.now(), round: data.round || 0, ...data };
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
+      const pa = db.players.find((x) => x.id === data.a);
+      const m = {
+        id: 'm' + Date.now(),
+        ts: Date.now(),
+        group: data.group || pa?.group || 'Alpha',
+        round: Number(data.round || 1),
+        a: data.a,
+        b: data.b,
+        winner: data.winner || null,
+        ptsA: Number(data.ptsA || 0),
+        ptsB: Number(data.ptsB || 0)
+      };
       db.matches.push(m);
       writeDb(db);
       return sendJson(res, 200, m);
     }
 
     if (p === '/api/matches/generate' && req.method === 'POST') {
-      const groups = ['Alpha', 'Beta', 'Gamma', 'Omega'];
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
+      const targetGroups = data.group === 'ALL' ? ['Alpha', 'Beta', 'Gamma', 'Omega'] : [data.group];
       let added = 0;
-      const exists = (a, b) => db.matches.some((m) => (m.a === a && m.b === b) || (!data.double && m.a === b && m.b === a));
-      groups.forEach((g) => {
-        const list = db.players.filter((x) => (x.group || 'Alpha') === g);
+      targetGroups.forEach((g) => {
+        const list = db.players.filter((x) => x.group === g);
         if (list.length < 2) return;
-        const arr = [...list];
-        if (arr.length % 2) arr.push(null);
-        const rounds = arr.length - 1;
-        for (let r = 0; r < rounds; r++) {
-          for (let i = 0; i < arr.length / 2; i++) {
-            const p1 = arr[i], p2 = arr[arr.length - 1 - i];
-            if (p1 && p2 && !exists(p1.id, p2.id)) {
-              db.matches.push({ id: 'm' + Date.now() + '_' + added, ts: Date.now(), round: r + 1, a: p1.id, b: p2.id, winner: null });
-              added++;
-            }
-          }
-          arr.splice(1, 0, arr.pop());
-        }
-        if (data.double) {
-          for (let r = 0; r < rounds; r++) {
-            for (let i = 0; i < arr.length / 2; i++) {
-              const p1 = arr[arr.length - 1 - i], p2 = arr[i];
-              if (p1 && p2 && !exists(p1.id, p2.id)) {
-                db.matches.push({ id: 'm' + Date.now() + '_' + added, ts: Date.now(), round: rounds + r + 1, a: p1.id, b: p2.id, winner: null });
-                added++;
-              }
-            }
-            arr.splice(1, 0, arr.pop());
+        // Mezclar aleatoriamente para el BO1
+        const shuffled = [...list].sort(() => Math.random() - 0.5);
+        for (let i = 0; i < shuffled.length; i += 2) {
+          if (shuffled[i + 1]) {
+            db.matches.push({
+              id: 'm' + Date.now() + '_' + added,
+              ts: Date.now(),
+              group: g,
+              round: Number(data.round || 1),
+              a: shuffled[i].id,
+              b: shuffled[i + 1].id,
+              winner: null,
+              ptsA: 0,
+              ptsB: 0
+            });
+            added++;
           }
         }
       });
@@ -218,14 +214,20 @@ http.createServer((req, res) => {
     }
 
     if (p.startsWith('/api/matches/') && req.method === 'PATCH') {
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
       const id = p.split('/').pop();
       const m = db.matches.find((x) => x.id === id);
-      if (m) m.winner = data.winner;
+      if (m) {
+        m.winner = data.winner || null;
+        m.ptsA = Number(data.ptsA || 0);
+        m.ptsB = Number(data.ptsB || 0);
+      }
       writeDb(db);
       return sendJson(res, 200, m || {});
     }
 
     if (p.startsWith('/api/matches/') && req.method === 'DELETE') {
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
       const id = p.split('/').pop();
       db.matches = db.matches.filter((x) => x.id !== id);
       writeDb(db);
@@ -233,7 +235,9 @@ http.createServer((req, res) => {
     }
 
     if (p === '/api/matches' && req.method === 'DELETE') {
-      db.matches = [];
+      if (data.adminPin !== ADMIN_PIN) return sendJson(res, 403, { error: 'Solo administrador' });
+      if (data.group && data.group !== 'ALL') db.matches = db.matches.filter((m) => m.group !== data.group);
+      else db.matches = [];
       writeDb(db);
       return sendJson(res, 200, { ok: true });
     }

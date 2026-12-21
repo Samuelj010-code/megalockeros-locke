@@ -338,3 +338,56 @@ dialog::backdrop{background:rgba(6,9,17,.8);backdrop-filter:blur(4px)}
 .tacc-body .none{padding:14px 0 0;color:var(--muted);font-size:13px}
 @media(max-width:600px){.tacc-stat{display:none}}
 
+/* ===== Torneos BO1 y Banner ===== */
+.tour-banner-card{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-bottom:20px}
+.tour-img{width:100%;max-height:240px;object-fit:cover;display:block;border-bottom:1px solid var(--line2)}
+.tour-info{padding:20px 24px}
+.tour-info h3{margin:6px 0 8px;font-size:26px;font-weight:900}
+.tour-info p{margin:0;color:var(--muted);line-height:1.6;max-width:75ch}
+
+.group-tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.gtab{
+  padding:10px 18px;border-radius:12px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-weight:800;font-size:14px;cursor:pointer;transition:.2s;
+}
+.gtab:hover{border-color:var(--gc)}
+.gtab.on{background:var(--gc);border-color:var(--gc);color:#041a14;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+
+.bo1-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.bo1-card{background:var(--card);border:1px solid var(--line2);border-top:3px solid var(--gc);border-radius:16px;padding:16px}
+.bo1-card.mine{box-shadow:0 0 0 2px var(--gold);background:linear-gradient(180deg,rgba(0,229,180,.07),var(--card))}
+.bo1-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.bo1-status{font-family:var(--mono);font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--bg2);color:var(--muted)}
+.bo1-status.done{background:rgba(16,185,129,.15);color:var(--ok)}
+.bo1-vs{display:flex;flex-direction:column;gap:8px}
+.bo1-p{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line2);font-weight:700}
+.bo1-p.win{border-color:var(--ok);background:rgba(16,185,129,.12)}
+.bo1-p.lose{opacity:.55}
+.bo1-p b{font-family:var(--mono);color:var(--gold);font-size:13px}
+.bo1-mid{text-align:center;font-family:var(--mono);font-size:11px;font-weight:800;color:var(--muted)}
+.bo1-admin{display:flex;justify-content:space-between;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
+
+/* ===== Buscador de Pokédex (#001 Nombre) ===== */
+.pk-wrap{position:relative}
+.pk-drop{
+  position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:60;
+  background:var(--bg2);border:1.5px solid var(--gold);border-radius:12px;
+  max-height:210px;overflow-y:auto;box-shadow:0 16px 36px rgba(0,0,0,.6);
+}
+.pk-opt{
+  display:flex;align-items:center;gap:12px;padding:9px 12px;cursor:pointer;
+  border-bottom:1px solid var(--line2);font-size:14px;
+}
+.pk-opt:last-child{border-bottom:0}
+.pk-opt span{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.pk-opt b{font-weight:700;color:var(--text)}
+.pk-opt:hover{background:var(--gold);color:#041a14}
+.pk-opt:hover span,.pk-opt:hover b{color:#041a14}
+
+/* ===== Sprite Caído en Cementerio (sin calavera) ===== */
+.grave.no-skull::before{display:none!important;content:none!important}
+.grave-sprite{
+  width:88px;height:88px;object-fit:contain;margin:0 auto 4px;display:block;
+  image-rendering:pixelated;filter:grayscale(100%) contrast(1.15);opacity:.88;
+}
+

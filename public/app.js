@@ -1,49 +1,57 @@
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const GROUPS = ['Alpha', 'Beta', 'Gamma', 'Omega'];
   const GROUP_COLORS = { Alpha: '#10b981', Beta: '#3b82f6', Gamma: '#a855f7', Omega: '#f59e0b' };
-  const COLORS = ['#10b981', '#3b82f6', '#a855f7', '#f59e0b', '#ff6b8b', '#4cc9f0', '#ff9f68', '#b8e063'];
 
-  let S = { version: 0, players: [], lockes: [], captures: [], deaths: [], matches: [] };
+  let S = { version: 0, tournament: {}, players: [], deaths: [], matches: [] };
   let me = null;
+  let adminPin = null;
+  let activeTourGroup = 'Alpha';
   let seenDeaths = null;
+
   try { me = localStorage.getItem('me'); } catch {}
+  try { adminPin = sessionStorage.getItem('adminPin'); } catch {}
 
   async function api(method, url, body) {
-    const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch('/api' + url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { toast(j.error || 'Error', true); throw new Error(j.error); }
     await refresh();
     return j;
   }
+
   async function refresh() {
     try {
       const r = await fetch('/api/state?v=' + S.version, { cache: 'no-store' });
       const j = await r.json();
       if (j.same) return;
-      const prev = S;
       S = j;
+      if (me && !pl(me)) setMe(null);
       if (seenDeaths && S.deaths.length) {
         const fresh = S.deaths.filter((d) => !seenDeaths.has(d.id) && d.playerId !== me);
-        if (fresh[0]) toast('✝ ' + (pl(fresh[0].playerId)?.name || '?') + ' ha perdido a ' + fresh[0].species);
+        if (fresh[0]) toast('💀 ' + (pl(fresh[0].playerId)?.name || '?') + ' perdió a ' + fresh[0].species + ' en ' + fresh[0].route);
       }
       seenDeaths = new Set(S.deaths.map((d) => d.id));
-      render(prev);
+      render();
     } catch {}
   }
   setInterval(refresh, 4000);
 
   const pl = (id) => S.players.find((p) => p.id === id);
-  const dot = (p) => `<span class="dot" style="background:${esc(p?.color || '#888')}"></span>`;
-  const chip = (p) => (p ? `${dot(p)}${esc(p.name)}` : '<i>(borrado)</i>');
+   const dot = () => '';
+  const chip = (p) => (p ? `<span>${esc(p.name)}</span>` : '<i>(eliminado)</i>');
 
   let tt;
   function toast(msg, err) {
     const t = $('#toast');
     t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
-    clearTimeout(tt); tt = setTimeout(() => (t.className = 'toast'), 3200);
+    clearTimeout(tt); tt = setTimeout(() => (t.className = 'toast'), 3400);
   }
 
   const dlg = $('#dlg'), form = $('#dlgForm');
@@ -55,519 +63,522 @@
       if (sub && sub.value === 'cancel') return dlg.close();
       try { if ((await onSubmit(new FormData(form), sub)) !== false) dlg.close(); } catch {}
     };
-    form.querySelectorAll('[data-act]').forEach((b) => (b.onclick = async () => { try { if ((await onSubmit(null, { value: b.dataset.act })) !== false) dlg.close(); } catch {} }));
+    form.querySelectorAll('[data-act]').forEach((b) => (b.onclick = async () => {
+      try { if ((await onSubmit(null, { value: b.dataset.act })) !== false) dlg.close(); } catch {}
+    }));
     form.querySelectorAll('[data-close]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); dlg.close(); }));
     dlg.showModal();
     const f = form.querySelector('input:not([type=radio]):not([type=hidden]),textarea,select'); f && f.focus();
   }
-  const playerOptions = (sel) => GROUPS.map((g) => {
-    const list = S.players.filter((p) => (p.group || 'Alpha') === g);
-    if (!list.length) return '';
-    return `<optgroup label="Grupo ${g}">${list.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`;
-  }).join('');
   const cancelBtn = '<button class="btn ghost" data-close type="button">Cancelar</button>';
 
-  function needPlayer() {
-    if (me && pl(me)) return true;
-    toast('Primero elige tu perfil en "Entrar"', true);
-    openMe();
-    return false;
+  // ---------- Autenticación Usuario (PIN 4 dígitos) ----------
+  function setMe(id) {
+    me = id;
+    try { id ? localStorage.setItem('me', id) : localStorage.removeItem('me'); } catch {}
+    render();
   }
-  function openMe() {
+
+  function openAuth() {
     const cur = pl(me);
+    if (cur) {
+      openDlg(`
+        <h3>Tu cuenta</h3>
+        <p class="count">Conectado como <b>${esc(cur.name)}</b> · <span style="color:${GROUP_COLORS[cur.group]}">Grupo ${esc(cur.group)}</span></p>
+        <div class="actions">
+          <button type="button" class="btn ghost danger" data-act="logout">Cerrar sesión</button>
+          ${cancelBtn}
+        </div>`,
+      (_, sub) => {
+        if (sub?.value === 'logout') { setMe(null); toast('Sesión cerrada'); }
+      });
+      return;
+    }
+
     openDlg(`
-      <h3>${cur ? 'Tu perfil' : '¿Quién eres?'}</h3>
-      <p class="count">Selecciona tu nombre de la lista o crea un jugador nuevo.</p>
-      ${S.players.length ? `<label>Jugadores del server (${S.players.length})</label><div class="plist" style="max-height:220px;overflow:auto">${S.players.map((p) => `
-        <div><span>${chip(p)} <small class="mono" style="opacity:.7">[${esc(p.group || 'Alpha')}]</small></span><span>
-          <button type="button" class="btn small ${p.id === me ? 'primary' : 'ghost'}" data-act="pick:${p.id}">Soy yo</button>
-          <button type="button" class="btn small ghost danger" data-act="del:${p.id}" title="Borrar jugador">✕</button></span></div>`).join('')}</div>` : ''}
-      <label for="pn">Nuevo jugador</label>
-      <div class="row">
-        <input id="pn" name="name" maxlength="32" placeholder="Nombre">
-        <select name="group">${GROUPS.map((g) => `<option value="${g}">Grupo ${g}</option>`).join('')}</select>
+      <h3>Entrar o Crear Cuenta</h3>
+      <p class="count">Usa un PIN de 4 números para proteger tu usuario.</p>
+      <div class="seg" style="margin-bottom:12px">
+        <label><input type="radio" name="mode" value="register" checked><span>Crear cuenta nueva</span></label>
+        <label><input type="radio" name="mode" value="login"><span>Ya tengo cuenta</span></label>
       </div>
-      <label>Color</label>
-      <div class="colors">${COLORS.map((c, i) => `<label><input type="radio" name="color" value="${c}" ${i === S.players.length % COLORS.length ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>
-      <div class="actions">${cancelBtn}<button class="btn primary" value="new">Crear y entrar</button></div>`,
-    async (fd, sub) => {
-      const v = sub?.value || '';
-      if (v.startsWith('pick:')) { setMe(v.slice(5)); return; }
-      if (v.startsWith('del:')) {
-        const p = pl(v.slice(4));
-        if (!confirm(`¿Borrar a ${p.name}? Se borran también sus capturas, muertos y combates.`)) return false;
-        await api('DELETE', '/players/' + p.id);
-        if (me === p.id) setMe(null);
-        openMe(); return false;
+      <label for="aname">Nombre de usuario (Discord)</label>
+      <input id="aname" name="name" maxlength="28" placeholder="Ej: Samuelj010" required>
+      <div id="grpField">
+        <label for="agrp">Elige tu grupo asignado</label>
+        <select id="agrp" name="group">
+          ${GROUPS.map((g) => `<option value="${g}">Grupo ${g}</option>`).join('')}
+        </select>
+      </div>
+      <label for="apin">Contraseña (4 números)</label>
+      <input id="apin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Ej: 1234" required>
+      <div class="actions">${cancelBtn}<button class="btn primary">Continuar</button></div>`,
+    async (fd) => {
+      const mode = fd.get('mode');
+      const name = fd.get('name');
+      const pin = fd.get('pin');
+      if (mode === 'register') {
+        const p = await api('POST', '/auth/register', { name, group: fd.get('group'), pin });
+        setMe(p.id);
+        activeTourGroup = p.group;
+        toast(`¡Bienvenido ${p.name}! Entraste al Grupo ${p.group}`);
+      } else {
+        const p = await api('POST', '/auth/login', { name, pin });
+        setMe(p.id);
+        activeTourGroup = p.group;
+        toast(`Sesión iniciada como ${p.name}`);
       }
-      const name = (fd.get('name') || '').trim();
-      if (!name) { toast('Escribe un nombre', true); return false; }
-      const p = await api('POST', '/players', { name, group: fd.get('group'), color: fd.get('color') });
-      setMe(p.id);
     });
-  }
-  function setMe(id) { me = id; try { id ? localStorage.setItem('me', id) : localStorage.removeItem('me'); } catch {} render(); }
-  $('#meBtn').onclick = openMe;
 
-  function render() {
-    const cur = pl(me);
-    $('#meBtn').innerHTML = cur ? `${dot(cur)}${esc(cur.name)}` : 'Entrar';
-    renderHome(); renderLocke(); renderCaptures(); renderGraves(); renderLeague();
-  }
-  function renderLocke() {
-    $('#lockeBox').innerHTML = S.lockes.map((l) => `
-      <div class="locke">
-        <article class="locke-main">
-          <small>Locke · ${esc(l.region)}</small>
-          <h3>${esc(l.name)}</h3>
-          <dl class="facts">
-            <dt>Juego</dt><dd>${esc(l.game)}</dd>
-            <dt>Estado</dt><dd><span class="pill-s">${esc(l.status)}</span></dd>
-            <dt>Participantes</dt><dd>${S.players.length} jugadores en 4 grupos (Alpha, Beta, Gamma, Omega)</dd>
-          </dl>
-        </article>
-        <div class="card">
-          <h3>Reglas</h3>
-          <div class="rules">${esc(l.rules) || 'Sin reglas todavía.'}</div>
-          <div class="rules-actions"><button class="btn small ghost" data-edit-locke="${l.id}">Editar reglas</button></div>
-        </div>
-      </div>`).join('');
-    document.querySelectorAll('[data-edit-locke]').forEach((b) => (b.onclick = () => {
-      const l = S.lockes.find((x) => x.id === b.dataset.editLocke);
-      openDlg(`<h3>${esc(l.name)}</h3>
-        <label>Estado</label>
-        <div class="seg">${['En curso', 'Pausado', 'Terminado'].map((s) => `<label><input type="radio" name="status" value="${s}" ${l.status === s ? 'checked' : ''}><span>${s}</span></label>`).join('')}</div>
-        <label for="ru">Reglas</label><textarea id="ru" name="rules" rows="8">${esc(l.rules)}</textarea>
-        <div class="actions">${cancelBtn}<button class="btn primary">Guardar</button></div>`,
-      async (fd) => { await api('PUT', '/lockes/' + l.id, { rules: fd.get('rules'), status: fd.get('status') }); });
-    }));
-  }
-
-  // ---- Capturas ----
-  const capKey = (route, pid) => S.captures.find((c) => c.route === route && c.playerId === pid);
-  function allZones() {
-    const known = new Set(window.ROUTES.flatMap((z) => z.items));
-    const extra = [...new Set(S.captures.map((c) => c.route).filter((r) => !known.has(r)))];
-    return extra.length ? [...window.ROUTES, { zone: 'Zonas personalizadas', items: extra }] : window.ROUTES;
-  }
-  function routeMeta(name) {
-    const n = name.toLowerCase();
-    const num = n.match(/ruta\s*(\d+)/i);
-    if (num) return { icon: num[1], type: 'RUTA', clr: '#00e5b4' };
-    if (n.includes('cueva') || n.includes('túnel') || n.includes('montaña') || n.includes('monte') || n.includes('mina') || n.includes('gruta')) return { icon: '⛰️', type: 'CUEVA / MONTE', clr: '#a855f7' };
-    if (n.includes('ciudad') || n.includes('pueblo') || n.includes('villa')) return { icon: '🏙️', type: 'ZONA URBANA', clr: '#f59e0b' };
-    if (n.includes('bosque') || n.includes('arboleda') || n.includes('jardín') || n.includes('santuario')) return { icon: '🌿', type: 'NATURALEZA', clr: '#10b981' };
-    if (n.includes('mar') || n.includes('bahía') || n.includes('río') || n.includes('lago') || n.includes('playa') || n.includes('puente')) return { icon: '🌊', type: 'COSTA / AGUA', clr: '#3b82f6' };
-    return { icon: '✦', type: 'PRIMER ENCUENTRO', clr: '#00e5b4' };
-  }
-
-  function renderCaptures() {
-    const q = $('#routeFilter').value.trim().toLowerCase();
-    const zones = allZones();
-    let globalIdx = 0;
-
-    const out = zones.map((z, zi) => {
-      const items = z.items.filter((r) => !q || r.toLowerCase().includes(q) || z.zone.toLowerCase().includes(q));
-      if (!items.length) return '';
-
-      const doneCount = z.items.filter((r) => me ? capKey(r, me) : S.captures.some((c) => c.route === r)).length;
-      const dots = z.items.map((r) => {
-        const has = me ? capKey(r, me) : S.captures.some((c) => c.route === r);
-        return `<span class="zdot ${has ? 'on' : ''}"></span>`;
-      }).join('');
-
-      const cards = items.map((r) => {
-        globalIdx++;
-        const numStr = String(globalIdx).padStart(2, '0');
-        const meta = routeMeta(r);
-        const myCap = me ? capKey(r, me) : null;
-        const allInRoute = S.captures.filter((c) => c.route === r);
-
-        let stClass = '';
-        let badgeHtml = `<span class="rc-tag" style="color:${meta.clr}">${meta.type}</span>`;
-
-        if (myCap) {
-          if (myCap.status === 'failed') {
-            stClass = 'is-fail';
-            badgeHtml = `<span class="rc-res fail">✕ Falló</span>`;
-          } else if (myCap.status === 'dupe') {
-            stClass = 'is-dupe';
-            badgeHtml = `<span class="rc-res dupe">↻ Repetido</span>`;
-          } else {
-            stClass = myCap.alive ? 'is-cap' : 'is-dead';
-            badgeHtml = `<span class="rc-res ${myCap.alive ? 'ok' : 'dead'}">${myCap.alive ? '●' : '💀'} ${esc(myCap.species)}${myCap.nick ? ` “${esc(myCap.nick)}”` : ''}</span>`;
-          }
-        }
-
-        return `<div class="rcard ${stClass}" data-open-route="${esc(r)}" tabindex="0" role="button">
-          <div class="rc-top">
-            <span class="rc-num">N.º ${numStr}</span>
-            ${allInRoute.length ? `<button type="button" class="rc-who" data-who-route="${esc(r)}" title="Ver capturas del server">👥 ${allInRoute.length}</button>` : ''}
-          </div>
-          <div class="rc-ico" style="--ic:${meta.clr}">${meta.icon}</div>
-          <b class="rc-name">${esc(r)}</b>
-          ${badgeHtml}
-        </div>`;
-      }).join('');
-
-      return `<section class="zblock">
-        <header class="zhead">
-          <div>
-            <span class="mono" style="color:var(--gold)">ZONA ${zi + 1} DE ${zones.length}</span>
-            <h3>${esc(z.zone)}</h3>
-            <div class="zprog">
-              <span class="zpill">${doneCount} / ${z.items.length}</span>
-              <div class="zdots">${dots}</div>
-            </div>
-          </div>
-          <div class="zart" aria-hidden="true"></div>
-        </header>
-        <div class="rgrid">${cards}</div>
-      </section>`;
-    }).join('');
-
-    $('#capGrid').innerHTML = out || '<div class="empty-msg">Ninguna ruta coincide con tu búsqueda.</div>';
-
-    document.querySelectorAll('[data-open-route]').forEach((el) => {
-      el.onclick = (e) => {
-        if (e.target.closest('[data-who-route]')) return;
-        openCapture(el.dataset.openRoute, me);
+    form.querySelectorAll('input[name="mode"]').forEach((r) => {
+      r.onchange = () => {
+        $('#grpField').style.display = r.value === 'register' && r.checked ? 'block' : 'none';
       };
     });
+  }
+  $('#meBtn').onclick = openAuth;
+  if ($('#homeAuth')) $('#homeAuth').onclick = openAuth;
 
-    document.querySelectorAll('[data-who-route]').forEach((btn) => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const r = btn.dataset.whoRoute;
-        const list = S.captures.filter((c) => c.route === r);
+  // ---------- Panel de Administrador ----------
+  function openAdmin() {
+    if (!adminPin) {
+      openDlg(`
+        <h3>Acceso Administrador</h3>
+        <p class="count">Ingresa el PIN maestro para gestionar grupos, jugadores y torneos.</p>
+        <label for="adpin">PIN de Administrador</label>
+        <input id="adpin" name="pin" type="password" inputmode="numeric" maxlength="8" required>
+        <div class="actions">${cancelBtn}<button class="btn primary">Entrar como Admin</button></div>`,
+      async (fd) => {
+        const pin = fd.get('pin');
+        await api('POST', '/auth/admin', { pin });
+        adminPin = pin;
+        try { sessionStorage.setItem('adminPin', pin); } catch {}
+        toast('Modo Administrador activado');
+        render();
+      });
+      return;
+    }
+
+    openDlg(`
+      <h3>🛡️ Gestión de Grupos y Participantes</h3>
+      <p class="count">Cambia de grupo o elimina participantes (${S.players.length} registrados).</p>
+      <div class="plist" style="max-height:300px;overflow:auto">
+        ${S.players.length ? S.players.map((p) => `
+          <div style="gap:8px">
+            <span style="margin-right:auto">${chip(p)}</span>
+            <select data-move-p="${p.id}" style="width:auto;padding:4px 8px;font-size:12px">
+              ${GROUPS.map((g) => `<option value="${g}" ${p.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
+            <button type="button" class="btn small ghost danger" data-del-p="${p.id}">✕</button>
+          </div>`).join('') : '<p class="count">Aún no hay jugadores registrados.</p>'}
+      </div>
+      <div class="actions">
+        <button type="button" class="btn ghost danger" data-act="exitAdmin">Salir de Admin</button>
+        ${cancelBtn}
+      </div>`,
+    async (_, sub) => {
+      if (sub?.value === 'exitAdmin') {
+        adminPin = null;
+        try { sessionStorage.removeItem('adminPin'); } catch {}
+        toast('Saliste del modo Administrador');
+        render();
+      }
+    });
+
+    form.querySelectorAll('[data-move-p]').forEach((sel) => {
+      sel.onchange = async () => {
+        await api('PATCH', '/players/' + sel.dataset.moveP, { adminPin, group: sel.value });
+        toast('Grupo actualizado');
+      };
+    });
+    form.querySelectorAll('[data-del-p]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('¿Eliminar a este jugador y todos sus registros?')) return;
+        await api('DELETE', '/players/' + btn.dataset.delP, { adminPin });
+        openAdmin();
+      };
+    });
+  }
+  $('#adminBtn').onclick = openAdmin;
+
+  // ---------- Render Principal ----------
+  function render() {
+    const cur = pl(me);
+    $('#meBtn').innerHTML = cur ? `${dot(cur)}${esc(cur.name)} (${esc(cur.group)})` : 'Entrar / Registro';
+    $('#adminBtn').innerHTML = adminPin ? '🛡️ Admin ON' : '🛡️ Admin';
+    $('#adminBtn').style.borderColor = adminPin ? 'var(--gold)' : '';
+    if ($('#adminTourTools')) $('#adminTourTools').hidden = !adminPin;
+
+    renderHome();
+    renderTournament();
+    renderLeague();
+    renderGraves();
+  }
+
+  // ---------- Inicio ----------
+  function renderHome() {
+    const counts = GROUPS.map((g) => ({ g, n: S.players.filter((p) => p.group === g).length }));
+    if ($('#packBack')) {
+      $('#packBack').innerHTML = `
+        <span class="mono">ESTADO EN VIVO</span>
+        <h4>${esc(S.tournament?.title || 'MegaLockeros')}</h4>
+        <ul>
+          ${counts.map((c) => `<li><span style="color:${GROUP_COLORS[c.g]}">Grupo ${c.g}</span><b>${c.n}</b></li>`).join('')}
+        </ul>
+        <span class="lead">💀 ${S.deaths.length} Pokémon caídos · ⚔️ ${S.matches.length} combates BO1</span>`;
+    }
+  }
+
+  // ---------- Torneos BO1 por Grupo ----------
+  function renderTournament() {
+    const t = S.tournament || {};
+    if ($('#tourHeader')) {
+      $('#tourHeader').innerHTML = `
+        ${t.banner ? `<img class="tour-img" src="${esc(t.banner)}" alt="Banner del Torneo">` : ''}
+        <div class="tour-info">
+          <span class="mono" style="color:var(--gold)">FORMATO BO1 · PUNTOS POR POKÉMON DERROTADOS</span>
+          <h3>${esc(t.title || 'Torneo Oficial')}</h3>
+          <p>${esc(t.description || '')}</p>
+        </div>`;
+    }
+
+    if ($('#tourTabs')) {
+      $('#tourTabs').innerHTML = GROUPS.map((g) => {
+        const on = activeTourGroup === g;
+        return `<button type="button" class="gtab ${on ? 'on' : ''}" style="--gc:${GROUP_COLORS[g]}" data-gtab="${g}">
+          Grupo ${g} (${S.matches.filter((m) => m.group === g).length})
+        </button>`;
+      }).join('');
+      document.querySelectorAll('[data-gtab]').forEach((b) => {
+        b.onclick = () => { activeTourGroup = b.dataset.gtab; renderTournament(); };
+      });
+    }
+
+    const list = S.matches.filter((m) => m.group === activeTourGroup);
+    if ($('#tourBoard')) {
+      if (!list.length) {
+        $('#tourBoard').innerHTML = `<div class="empty-msg">Aún no hay enfrentamientos BO1 generados para el <b>Grupo ${activeTourGroup}</b>.</div>`;
+      } else {
+        $('#tourBoard').innerHTML = `<div class="bo1-grid">${list.map((m) => {
+          const a = pl(m.a), b = pl(m.b);
+          const isMine = me && (m.a === me || m.b === me);
+          const winA = m.winner === m.a, winB = m.winner === m.b;
+          return `<article class="bo1-card ${isMine ? 'mine' : ''}" style="--gc:${GROUP_COLORS[activeTourGroup]}">
+            <div class="bo1-head">
+              <span class="mono">RONDA ${m.round || 1} · BO1</span>
+              <span class="bo1-status ${m.winner ? 'done' : ''}">${m.winner ? 'FINALIZADO' : isMine ? 'TU COMBATE' : 'PENDIENTE'}</span>
+            </div>
+            <div class="bo1-vs">
+              <div class="bo1-p ${winA ? 'win' : m.winner ? 'lose' : ''}">
+                <span>${chip(a)}</span>
+                <b>${m.ptsA || 0} pts</b>
+              </div>
+              <div class="bo1-mid">VS</div>
+              <div class="bo1-p ${winB ? 'win' : m.winner ? 'lose' : ''}">
+                <span>${chip(b)}</span>
+                <b>${m.ptsB || 0} pts</b>
+              </div>
+            </div>
+            ${adminPin ? `<div class="bo1-admin">
+              <button type="button" class="btn small line" data-res-m="${m.id}">⚖️ Resultado y Puntos</button>
+              <button type="button" class="btn small ghost danger" data-del-m="${m.id}">✕</button>
+            </div>` : ''}
+          </article>`;
+        }).join('')}</div>`;
+      }
+    }
+
+    // Acciones Admin de Torneo
+    document.querySelectorAll('[data-res-m]').forEach((btn) => {
+      btn.onclick = () => {
+        const m = S.matches.find((x) => x.id === btn.dataset.resM);
+        if (!m) return;
+        const a = pl(m.a), b = pl(m.b);
         openDlg(`
-          <h3>${esc(r)}</h3>
-          <p class="count">${list.length} registro${list.length === 1 ? '' : 's'} en el servidor</p>
-          <div class="plist" style="max-height:280px;overflow:auto">
-            ${list.map((c) => {
-              const p = pl(c.playerId);
-              const txt = c.status === 'failed' ? 'Falló' : c.status === 'dupe' ? 'Repetido' : `${esc(c.species)}${c.nick ? ` (“${esc(c.nick)}”)` : ''} ${c.alive ? '' : '💀'}`;
-              return `<div><span>${chip(p)}</span><b>${txt}</b></div>`;
-            }).join('')}
+          <h3>Resultado BO1 · Grupo ${esc(m.group)}</h3>
+          <p class="count">Elige al ganador y asigna los puntos por Pokémon derrotados.</p>
+          <label>Ganador del BO1</label>
+          <div class="seg">
+            <label><input type="radio" name="winner" value="" ${!m.winner ? 'checked' : ''}><span>Pendiente</span></label>
+            <label><input type="radio" name="winner" value="${m.a}" ${m.winner === m.a ? 'checked' : ''}><span>${esc(a?.name || 'A')}</span></label>
+            <label><input type="radio" name="winner" value="${m.b}" ${m.winner === m.b ? 'checked' : ''}><span>${esc(b?.name || 'B')}</span></label>
           </div>
-          <div class="actions">
-            <button type="button" class="btn primary" data-act="reg">Registrar mi encuentro</button>
-            ${cancelBtn}
-          </div>`,
-        async (_, sub) => {
-          if (sub?.value === 'reg') setTimeout(() => openCapture(r, me), 50);
+          <div class="row">
+            <div><label>Puntos para ${esc(a?.name || 'A')}</label><input type="number" name="ptsA" min="0" max="50" value="${m.ptsA || 0}"></div>
+            <div><label>Puntos para ${esc(b?.name || 'B')}</label><input type="number" name="ptsB" min="0" max="50" value="${m.ptsB || 0}"></div>
+          </div>
+          <div class="actions">${cancelBtn}<button class="btn primary">Guardar resultado</button></div>`,
+        async (fd) => {
+          await api('PATCH', '/matches/' + m.id, {
+            adminPin,
+            winner: fd.get('winner') || null,
+            ptsA: fd.get('ptsA'),
+            ptsB: fd.get('ptsB')
+          });
+          toast('Resultado y puntos actualizados');
         });
       };
     });
-  }
-  $('#routeFilter').oninput = renderCaptures;
 
-  function openCapture(route, pid, custom) {
-    if (!needPlayer()) return;
-    const c = route ? capKey(route, pid || me) : null;
-    const cur = pid || me;
-    openDlg(`
-      <h3>${custom ? 'Zona personalizada' : 'Registrar captura'}</h3>
-      ${custom ? '<label for="cr">Nombre de la zona</label><input id="cr" name="route" maxlength="80" required>' : `<p class="count">${esc(route)}</p><input type="hidden" name="route" value="${esc(route)}">`}
-      <label for="cp">Jugador</label><select id="cp" name="playerId">${playerOptions(cur)}</select>
-      <label>Resultado</label>
-      <div class="seg">${[['captured', 'Capturado'], ['failed', 'Falló'], ['dupe', 'Repetido']].map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(c?.status || 'captured') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-      <div class="row"><div><label for="cs">Pokémon</label><input id="cs" name="species" maxlength="40" value="${esc(c?.species)}" placeholder="Ej: Zorua"></div>
-      <div><label for="cn">Mote</label><input id="cn" name="nick" maxlength="24" value="${esc(c?.nick)}"></div></div>
-      <label for="cl">Nivel</label><input id="cl" name="level" type="number" min="1" max="100" value="${c?.level || ''}">
-      <div class="actions">
-        ${c ? `<button class="btn ghost danger" value="del" type="submit">Borrar</button>` : ''}
-        ${c && c.status === 'captured' && c.alive ? '<button class="btn ghost" value="dead" type="submit">☠ Murió</button>' : ''}
-        ${cancelBtn}<button class="btn primary" value="save">Guardar</button>
-      </div>`,
-    async (fd, sub) => {
-      if (sub?.value === 'del') { await api('DELETE', '/captures/' + c.id); return; }
-      const payload = { route: fd.get('route'), playerId: fd.get('playerId'), status: fd.get('status'), species: fd.get('species'), nick: fd.get('nick'), level: fd.get('level') };
-      const saved = await api('POST', '/captures', payload);
-      if (sub?.value === 'dead') { setTimeout(() => openDeath(saved), 50); return; }
-      toast('Captura guardada');
+    document.querySelectorAll('[data-del-m]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (confirm('¿Eliminar este enfrentamiento?')) await api('DELETE', '/matches/' + btn.dataset.delM, { adminPin });
+      };
     });
   }
-  $('#addRoute').onclick = () => openCapture(null, null, true);
 
-  // ---- Muertos ----
-  function openDeath(cap) {
-    if (!needPlayer()) return;
+  if ($('#editTourBtn')) $('#editTourBtn').onclick = () => {
+    const t = S.tournament || {};
     openDlg(`
-      <h3>✝ Subir un muerto</h3><p class="count">Le aparecerá a todo el server.</p>
-      <label for="dp">Jugador</label><select id="dp" name="playerId">${playerOptions(cap?.playerId || me)}</select>
-      <div class="row"><div><label for="ds">Pokémon</label><input id="ds" name="species" maxlength="40" required value="${esc(cap?.species)}"></div>
-      <div><label for="dn">Mote</label><input id="dn" name="nick" maxlength="24" value="${esc(cap?.nick)}"></div></div>
-      <div class="row"><div><label for="dl">Nivel</label><input id="dl" name="level" type="number" min="1" max="100" value="${cap?.level || ''}"></div>
-      <div><label for="dr">Ruta / lugar</label><input id="dr" name="route" maxlength="80" list="routeList" value="${esc(cap?.route)}"></div></div>
-      <datalist id="routeList">${allZones().flatMap((z) => z.items).map((r) => `<option value="${esc(r)}">`).join('')}</datalist>
-      <label for="dc">¿Cómo murió?</label><input id="dc" name="cause" maxlength="240" placeholder="Crítico en el último turno…">
-      <div class="actions">${cancelBtn}<button class="btn primary">Publicar</button></div>`,
+      <h3>Editar Información del Torneo</h3>
+      <label>Título</label><input name="title" value="${esc(t.title)}" required>
+      <label>URL de Imagen / Banner</label><input name="banner" value="${esc(t.banner)}" placeholder="https://...">
+      <label>Descripción general</label><textarea name="description" rows="4">${esc(t.description)}</textarea>
+      <div class="actions">${cancelBtn}<button class="btn primary">Guardar</button></div>`,
+    async (fd) => {
+      await api('PUT', '/tournament', { adminPin, title: fd.get('title'), banner: fd.get('banner'), description: fd.get('description') });
+      toast('Torneo actualizado');
+    });
+  };
+
+  if ($('#genTourBtn')) $('#genTourBtn').onclick = () => {
+    openDlg(`
+      <h3>Generar Cruces BO1</h3>
+      <p class="count">Empareja automáticamente a los jugadores dentro de su grupo.</p>
+      <label>Grupo a generar</label>
+      <select name="group">
+        <option value="${activeTourGroup}">Solo Grupo ${activeTourGroup}</option>
+        <option value="ALL">Los 4 grupos a la vez</option>
+      </select>
+      <label>Número de Ronda</label>
+      <input type="number" name="round" min="1" max="20" value="1">
+      <div class="actions">${cancelBtn}<button class="btn primary">Generar cruces</button></div>`,
+    async (fd) => {
+      const r = await api('POST', '/matches/generate', { adminPin, group: fd.get('group'), round: fd.get('round') });
+      toast(`${r.added} combates BO1 creados`);
+    });
+  };
+
+  if ($('#addMatchBtn')) $('#addMatchBtn').onclick = () => {
+    const list = S.players.filter((p) => p.group === activeTourGroup);
+    if (list.length < 2) return toast(`Faltan al menos 2 jugadores en Grupo ${activeTourGroup}`, true);
+    const opts = list.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+    openDlg(`
+      <h3>Crear duelo manual · Grupo ${activeTourGroup}</h3>
+      <div class="row">
+        <div><label>Jugador A</label><select name="a">${opts}</select></div>
+        <div><label>Jugador B</label><select name="b">${opts}</select></div>
+      </div>
+      <label>Ronda</label><input type="number" name="round" min="1" value="1">
+      <div class="actions">${cancelBtn}<button class="btn primary">Crear duelo</button></div>`,
+    async (fd) => {
+      if (fd.get('a') === fd.get('b')) { toast('Elige dos jugadores distintos', true); return false; }
+      await api('POST', '/matches', { adminPin, group: activeTourGroup, a: fd.get('a'), b: fd.get('b'), round: fd.get('round') });
+      toast('Duelo creado');
+    });
+  };
+
+  if ($('#clearTourBtn')) $('#clearTourBtn').onclick = async () => {
+    if (confirm(`¿Borrar todos los combates del Grupo ${activeTourGroup}?`)) {
+      await api('DELETE', '/matches', { adminPin, group: activeTourGroup });
+      toast('Combates borrados');
+    }
+  };
+
+  // ---------- Clasificación por Grupos ----------
+  function standings(group) {
+    const list = S.players.filter((p) => p.group === group);
+    const t = Object.fromEntries(list.map((p) => [p.id, { p, pj: 0, g: 0, d: 0, pts: 0 }]));
+    S.matches.filter((m) => m.group === group && m.winner).forEach((m) => {
+      if (t[m.a]) {
+        t[m.a].pj++;
+        t[m.a].pts += Number(m.ptsA || 0);
+        if (m.winner === m.a) t[m.a].g++; else t[m.a].d++;
+      }
+      if (t[m.b]) {
+        t[m.b].pj++;
+        t[m.b].pts += Number(m.ptsB || 0);
+        if (m.winner === m.b) t[m.b].g++; else t[m.b].d++;
+      }
+    });
+    return Object.values(t).sort((a, b) => b.pts - a.pts || b.g - a.g || a.p.name.localeCompare(b.p.name));
+  }
+
+  function renderLeague() {
+    if (!$('#groupsGrid')) return;
+    $('#groupsGrid').innerHTML = GROUPS.map((g) => {
+      const rows = standings(g);
+      return `<div class="card group-card" style="border-top:3px solid ${GROUP_COLORS[g]}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <h3 style="margin:0;font-size:20px;font-weight:900;color:${GROUP_COLORS[g]}">Grupo ${g}</h3>
+          <span class="mono" style="color:var(--muted)">${rows.length} JUGADORES</span>
+        </div>
+        <div class="tbl-wrap" style="border:0">
+          <table class="league">
+            <thead><tr><th>#</th><th style="text-align:left">Jugador</th><th>PJ</th><th>G</th><th>P</th><th>Pts</th></tr></thead>
+            <tbody>${rows.length ? rows.map((r, i) => `<tr>
+              <td><b>${i + 1}</b></td>
+              <td class="nm">${chip(r.p)}</td>
+              <td>${r.pj}</td><td>${r.g}</td><td>${r.d}</td>
+              <td class="pts">${r.pts}</td>
+            </tr>`).join('') : `<tr><td colspan="6" style="color:var(--muted);padding:16px">Aún no hay jugadores en este grupo.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ---------- Cementerio (Solo muertes indicando ruta) ----------
+     let PKMN_LIST = null;
+  async function loadPokemonList() {
+    if (PKMN_LIST && PKMN_LIST.length) return PKMN_LIST;
+    try {
+            const r = await fetch('https://pokeapi.co' + '/api/v2/pokemon?limit=1025');
+      const j = await r.json();
+      PKMN_LIST = j.results.map((p, i) => ({
+        num: String(i + 1).padStart(4, '0'),
+        name: p.name.charAt(0).toUpperCase() + p.name.slice(1).replace(/-/g, ' ')
+      }));
+    } catch { PKMN_LIST = []; }
+    return PKMN_LIST;
+  }
+  loadPokemonList();
+
+  function openDeath() {
+    if (!me || !pl(me)) {
+      toast('Primero inicia sesión o crea tu cuenta', true);
+      openAuth();
+      return;
+    }
+    const routeOptions = (window.ROUTES || []).flatMap((z) => z.items).map((r) => `<option value="${esc(r)}">`).join('');
+    openDlg(`
+      <h3>💀 Registrar Pokémon Muerto</h3>
+      <p class="count">Se publicará en el cementerio a nombre de <b>${esc(pl(me).name)}</b>.</p>
+      <div class="row">
+        <div class="pk-wrap">
+          <label for="ds">Pokémon *</label>
+          <input id="ds" name="species" maxlength="40" autocomplete="off" required placeholder="Escribe o busca...">
+          <div id="pkDrop" class="pk-drop" hidden></div>
+        </div>
+        <div><label for="dn">Mote</label><input id="dn" name="nick" maxlength="24" placeholder="Opcional"></div>
+      </div>
+      <div class="row">
+        <div><label for="dl">Nivel</label><input id="dl" name="level" type="number" min="1" max="100"></div>
+        <div><label for="dr">Ruta donde murió *</label><input id="dr" name="route" maxlength="80" list="routeList" required placeholder="Ej: Ruta 4"></div>
+      </div>
+      <datalist id="routeList">${routeOptions}</datalist>
+      <label for="dc">Causa de la baja</label>
+      <input id="dc" name="cause" maxlength="200" placeholder="Crítico de Camila, explosión...">
+      <div class="actions">${cancelBtn}<button class="btn primary">Registrar muerte</button></div>`,
     async (fd) => {
       const species = (fd.get('species') || '').trim();
-      if (!species) { toast('Falta el Pokémon', true); return false; }
       const route = (fd.get('route') || '').trim();
-      const pid = fd.get('playerId');
-      const linked = cap?.id || S.captures.find((c) => c.playerId === pid && c.alive && c.status === 'captured' && c.species.toLowerCase() === species.toLowerCase() && (!route || c.route === route))?.id;
-      await api('POST', '/deaths', { playerId: pid, species, nick: fd.get('nick'), level: fd.get('level'), route, cause: fd.get('cause'), captureId: linked });
+      if (!species || !route) { toast('Indica el Pokémon y la ruta', true); return false; }
+      await api('POST', '/deaths', {
+        playerId: me,
+        species,
+        nick: fd.get('nick'),
+        level: fd.get('level'),
+        route,
+        cause: fd.get('cause')
+      });
       toast('Descanse en paz, ' + species);
-      if (document.documentElement.dataset.view === 'guia') location.hash = '#/guia/muertos';
+      location.hash = '#/guia/muertos';
     });
+
+    const inp = $('#ds'), drop = $('#pkDrop');
+    async function showMatches() {
+      const list = await loadPokemonList();
+      const q = inp.value.trim().toLowerCase();
+      const hits = list.filter((p) => !q || p.name.toLowerCase().includes(q) || p.num.includes(q)).slice(0, 80);
+      if (!hits.length) { drop.hidden = true; return; }
+      drop.innerHTML = hits.map((p) => `<div class="pk-opt" data-pk="${esc(p.name)}"><span>#${p.num}</span><b>${esc(p.name)}</b></div>`).join('');
+      drop.hidden = false;
+      drop.querySelectorAll('.pk-opt').forEach((el) => {
+        el.onmousedown = (e) => {
+          e.preventDefault();
+          inp.value = el.dataset.pk;
+          drop.hidden = true;
+        };
+      });
+    }
+    inp.oninput = showMatches;
+    inp.onfocus = showMatches;
+    inp.onblur = () => setTimeout(() => { drop.hidden = true; }, 150);
   }
-  $('#addDeath').onclick = () => openDeath();
+
+
+  $('#addDeath').onclick = openDeath;
+  if ($('#homeDeath')) $('#homeDeath').onclick = openDeath;
+   function getPokeSprite(species) {
+    if (!PKMN_LIST || !species) return '';
+    const clean = species.trim().toLowerCase();
+    const found = PKMN_LIST.find((p) => p.name.toLowerCase() === clean);
+    if (!found) return '';
+    const id = Number(found.num);
+    const host = 'r' + 'a' + 'w.' + 'githubusercontent.com';
+    return ['https:/', host, 'PokeAPI', 'sprites', 'master', 'sprites', 'pokemon', id + '.png'].join('/');
+  }
 
   function renderGraves() {
-    $('#deathCount').textContent = S.deaths.length ? `${S.deaths.length} caído${S.deaths.length === 1 ? '' : 's'}` : '';
-    if (!S.deaths.length) { $('#graves').innerHTML = '<div class="empty-msg" style="grid-column:1/-1">Todavía no ha muerto nadie. Qué raro.</div>'; return; }
-    const now = Date.now();
+    $('#deathCount').textContent = S.deaths.length ? `${S.deaths.length} baja${S.deaths.length === 1 ? '' : 's'}` : '';
+    if (!S.deaths.length) {
+      $('#graves').innerHTML = '<div class="empty-msg" style="grid-column:1/-1">Aún no hay bajas registradas en el cementerio.</div>';
+      return;
+    }
     $('#graves').innerHTML = S.deaths.map((d) => {
       const p = pl(d.playerId);
+      const canDel = adminPin || (me && d.playerId === me);
       const date = new Date(d.ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
-      return `<article class="grave ${now - d.ts < 60000 ? 'fresh' : ''}">
-        <button class="x" data-del-death="${d.id}" title="Eliminar (se revive)" aria-label="Eliminar">✕</button>
+      const sprite = getPokeSprite(d.species);
+      return `<article class="grave no-skull">
+        ${canDel ? `<button class="x" data-del-death="${d.id}" title="Eliminar">✕</button>` : ''}
+        ${sprite ? `<img class="grave-sprite" src="${sprite}" alt="${esc(d.species)}" loading="lazy">` : ''}
         <h4>${esc(d.species)}</h4>
         ${d.nick ? `<div class="nick">“${esc(d.nick)}”</div>` : ''}
-        <div class="meta">${d.level ? 'Nv. ' + d.level : ''}${d.level && d.route ? ' · ' : ''}${esc(d.route)}</div>
+        <div class="meta"><b>Ruta: ${esc(d.route || 'Desconocida')}</b>${d.level ? ' · Nv. ' + d.level : ''}</div>
         ${d.cause ? `<p class="cause">“${esc(d.cause)}”</p>` : ''}
         <span class="by">${chip(p)}</span>
         <div class="meta">${date}</div>
       </article>`;
     }).join('');
     document.querySelectorAll('[data-del-death]').forEach((b) => (b.onclick = async () => {
-      if (confirm('¿Eliminar este registro? Si estaba ligado a una captura, vuelve a estar vivo.')) await api('DELETE', '/deaths/' + b.dataset.delDeath);
+      if (confirm('¿Eliminar este registro del cementerio?')) await api('DELETE', '/deaths/' + b.dataset.delDeath);
     }));
-  }
-
-  // ---- Liga (4 Tablas por Grupo) ----
-  function standings(groupFilter) {
-    const list = groupFilter ? S.players.filter((p) => (p.group || 'Alpha') === groupFilter) : S.players;
-    const t = Object.fromEntries(list.map((p) => [p.id, { p, pj: 0, g: 0, d: 0, pts: 0, form: [] }]));
-    S.matches.filter((m) => m.winner).sort((a, b) => a.ts - b.ts).forEach((m) => {
-      [m.a, m.b].forEach((id) => {
-        const r = t[id]; if (!r) return;
-        const won = m.winner === id;
-        r.pj++; won ? (r.g++, (r.pts += 3)) : r.d++;
-        r.form.push(won ? 'W' : 'L');
-      });
-    });
-    return Object.values(t).sort((a, b) => b.pts - a.pts || (b.g - b.d) - (a.g - a.d) || b.g - a.g || a.p.name.localeCompare(b.p.name));
-  }
-  function renderLeague() {
-    let grid = $('#groupsGrid');
-    if (!grid) {
-      const sec = $('#g-clasificacion');
-      if (!sec) return;
-      grid = document.createElement('div');
-      grid.id = 'groupsGrid';
-      grid.className = 'groups-grid';
-      sec.appendChild(grid);
     }
-
-    grid.innerHTML = GROUPS.map((g) => {
-      const rows = standings(g);
-      return `<div class="card group-card" style="border-top:3px solid ${GROUP_COLORS[g]}">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-          <h3 style="margin:0;font-size:20px;font-weight:900">Grupo ${g}</h3>
-          <span class="mono" style="color:${GROUP_COLORS[g]}">${rows.length} JUGADORES</span>
-        </div>
-        <div class="tbl-wrap" style="border:0">
-          <table class="league">
-            <thead><tr><th>#</th><th style="text-align:left">Jugador</th><th>PJ</th><th>G</th><th>P</th><th>Pts</th><th>Forma</th></tr></thead>
-            <tbody>${rows.map((r, i) => `<tr>
-              <td><b>${i + 1}</b></td>
-              <td class="nm">${chip(r.p)}</td>
-              <td>${r.pj}</td><td>${r.g}</td><td>${r.d}</td>
-              <td class="pts">${r.pts}</td>
-              <td><span class="form">${r.form.slice(-5).map((f) => `<i class="${f}">${f === 'W' ? 'G' : 'P'}</i>`).join('') || '—'}</span></td>
-            </tr>`).join('')}</tbody>
-          </table>
-        </div>
-      </div>`;
-    }).join('');
-
-    const byRound = {};
-    [...S.matches].sort((a, b) => (a.round || 999) - (b.round || 999) || a.ts - b.ts).forEach((m) => ((byRound[m.round || 0] ||= []).push(m)));
-    const keys = Object.keys(byRound).sort((a, b) => (a || 999) - (b || 999));
-    if ($('#fixtures')) {
-      $('#fixtures').innerHTML = keys.length ? keys.map((k) => `<div class="round"><h4>${k === '0' ? 'Amistosos' : 'Jornada ' + k}</h4>${byRound[k].map((m) => {
-        const a = pl(m.a), b = pl(m.b);
-        const cls = (id) => (m.winner ? (m.winner === id ? 'win' : 'lose') : '');
-        return `<div class="fx"><button class="t ${cls(m.a)}" data-win="${m.id}:${m.a}" title="Marcar victoria">${chip(a)}</button>
-          <span class="vs">${m.winner ? 'vs' : '<span class="pending">pendiente</span>'}</span>
-          <button class="t ${cls(m.b)}" data-win="${m.id}:${m.b}" title="Marcar victoria">${chip(b)}</button>
-          <button class="x" data-del-match="${m.id}" title="Borrar" aria-label="Borrar combate">✕</button></div>`;
-      }).join('')}</div>`).join('') : '<div class="empty-msg">Sin combates. Registra uno o genera el calendario por grupos.</div>';
-    }
-    document.querySelectorAll('[data-win]').forEach((b) => (b.onclick = () => { const [id, w] = b.dataset.win.split(':'); const m = S.matches.find((x) => x.id === id); api('PATCH', '/matches/' + id, { winner: m.winner === w ? null : w }); }));
-    document.querySelectorAll('[data-del-match]').forEach((b) => (b.onclick = () => confirm('¿Borrar este combate?') && api('DELETE', '/matches/' + b.dataset.delMatch)));
-  }
-  $('#addMatch').onclick = () => {
-    if (S.players.length < 2) return toast('Hacen falta al menos 2 jugadores', true);
-    openDlg(`
-      <h3>Registrar combate</h3><p class="count">No hay empates: siempre gana uno (+3 pts).</p>
-      <div class="row"><div><label for="ma">Jugador A</label><select id="ma" name="a">${playerOptions(me)}</select></div>
-      <div><label for="mb">Jugador B</label><select id="mb" name="b">${playerOptions(S.players.find((p) => p.id !== me)?.id)}</select></div></div>
-      <label>Ganador</label>
-      <div class="seg"><label><input type="radio" name="w" value="a" checked><span>Gana A</span></label><label><input type="radio" name="w" value="b"><span>Gana B</span></label></div>
-      <div class="actions">${cancelBtn}<button class="btn primary">Guardar</button></div>`,
-    async (fd) => {
-      const a = fd.get('a'), b = fd.get('b');
-      if (a === b) { toast('Elige dos jugadores distintos', true); return false; }
-      await api('POST', '/matches', { a, b, winner: fd.get('w') === 'a' ? a : b });
-      toast('Combate registrado');
-    });
-  };
-  $('#genCal').onclick = () => {
-    openDlg(`<h3>Generar calendario por grupos</h3><p class="count">Crea los enfrentamientos dentro de cada grupo (Alpha, Beta, Gamma y Omega).</p>
-      <div class="seg"><label><input type="radio" name="d" value="1" checked><span>Solo ida</span></label><label><input type="radio" name="d" value="2"><span>Ida y vuelta</span></label></div>
-      <div class="actions">${cancelBtn}<button class="btn primary">Generar</button></div>`,
-    async (fd) => { const r = await api('POST', '/matches/generate', { double: fd.get('d') === '2' }); toast(`${r.added} combates creados`); });
-  };
-  $('#clearCal').onclick = () => { if (S.matches.length && confirm('¿Borrar TODOS los combates y reiniciar las 4 tablas?')) api('DELETE', '/matches'); };
-
-  // ---------- Inicio ----------
-  const CFG = window.CFG || {};
-  const lockeName = () => S.lockes[0]?.name || 'Super N';
-  function zoneStats() {
-    return allZones().map((z) => {
-      const done = z.items.filter((r) => S.captures.some((c) => c.route === r)).length;
-      return { name: z.zone, done, total: z.items.length };
-    });
-  }
-  function renderHome() {
-    const zs = zoneStats();
-    let now = 0; zs.forEach((z, i) => { if (z.done > 0) now = i; });
-    if (zs[now] && zs[now].done === zs[now].total && now < zs.length - 1) now++;
-    const caps = S.captures.filter((c) => c.status === 'captured');
-    const alive = caps.filter((c) => c.alive);
-    const totalR = zs.reduce((a, z) => a + z.total, 0), doneR = zs.reduce((a, z) => a + z.done, 0);
-    const lk = lockeName(), zone = zs[now]?.name || '';
-    if ($('#nextName')) $('#nextName').textContent = `${lk} · ${zone}`;
-    if ($('#nextSub')) $('#nextSub').textContent = `${S.lockes[0]?.game || 'Pokémon Negro 2'} · EN VIVO`;
-    if ($('#s2Title')) $('#s2Title').textContent = `Progreso por zonas · ${zone}`;
-    if ($('#s2Lead')) $('#s2Lead').textContent = `${S.players.length} jugadores en 4 grupos, ${caps.length} capturas y ${S.deaths.length} caído${S.deaths.length === 1 ? '' : 's'}. Registra tus encuentros y compite en tiempo real.`;
-    if ($('#s2Bar')) $('#s2Bar').style.width = Math.round((doneR / Math.max(1, totalR)) * 100) + '%';
-    if ($('#tiles')) $('#tiles').innerHTML = zs.map((z, i) => `<a class="tile ${z.done === z.total ? 'done' : i === now ? 'now' : z.done ? '' : 'later'}" href="#/guia/capturas"><b>${esc(z.name)}</b><small>${z.done}/${z.total} rutas</small></a>`).join('');
-    const lead = standings()[0];
-    if ($('#packBack')) $('#packBack').innerHTML = `<span class="mono">ESTADO GLOBAL</span><h4>${esc(lk)}</h4>
-      <ul><li><span>Jugadores</span><b>${S.players.length}</b></li><li><span>Capturas</span><b>${caps.length}</b></li><li><span>Vivos</span><b>${alive.length}</b></li><li><span>Caídos</span><b>${S.deaths.length}</b></li></ul>
-      <span class="lead">${lead && lead.pj ? '🏆 Líder: ' + esc(lead.p.name) + ' (' + lead.p.group + ') · ' + lead.pts + ' pts' : '4 Grupos activos: Alpha, Beta, Gamma y Omega'}</span>`;
-  }
-  if ($('#homeDeath')) $('#homeDeath').onclick = () => openDeath();
-
-  // ---------- Equipos ----------
-  function renderTeams() {
-    if (!S.players.length) { $('#teams').innerHTML = '<div class="empty-msg">Aún no hay jugadores.</div>'; return; }
-    $('#teams').className = 'teams-acc';
-    $('#teams').innerHTML = S.players.map((p, idx) => {
-      const num = String(idx + 1).padStart(2, '0');
-      const mine = S.captures.filter((c) => c.playerId === p.id && c.status === 'captured');
-      const alive = mine.filter((c) => c.alive), dead = mine.filter((c) => !c.alive);
-      const li = (c, d) => `<li class="${d ? 'd' : ''}"><span>${esc(c.species)}${c.nick ? ` <small>“${esc(c.nick)}”</small>` : ''}</span><small>${esc(c.route)}</small></li>`;
-      return `<details class="tacc" style="--c:${esc(p.color)}">
-        <summary>
-          <span class="tacc-num">${num}</span>
-          <span class="tacc-dot"></span>
-          <b class="tacc-name">${esc(p.name)}</b>
-          <span class="tacc-grp">${esc(p.group || 'Alpha')}</span>
-          <span class="tacc-stat">${alive.length} vivos · ${dead.length} caídos</span>
-          <span class="tacc-ico">▾</span>
-        </summary>
-        <div class="tacc-body">
-          ${mine.length ? `<ul>${alive.map((c) => li(c)).join('')}${dead.map((c) => li(c, 1)).join('')}</ul>` : '<div class="none">Sin capturas registradas todavía.</div>'}
-        </div>
-      </details>`;
-    }).join('');
-  }
-
-
-  // ---------- Ruleta, marquesina, subnav ----------
-  // ---------- Marquesina y subnav ----------
+    
+  // ---------- Navegación ----------
   const SECS = [
-    ['normas', 'Normas'],
-    ['levelcap', 'Level Cap'],
-    ['participantes', 'Participantes'],
-    ['capturas', 'Capturas'],
-    ['muertos', 'Muertos'],
+    ['torneos', 'Torneos BO1'],
     ['clasificacion', 'Clasificación'],
-    ['calendario', 'Calendario']
+    ['muertos', 'Cementerio']
   ];
+  $('#subnav').innerHTML = SECS.map(([id, l]) => `<a href="#/guia/${id}" data-sec="${id}">${l}</a>`).join('');
 
-  (function buildGuide() {
-    if ($('#wheel')) {
-      const C = 300, r0 = 62, r1 = 262, n = SECS.length, step = 360 / n;
-      const pt = (r, a) => [C + r * Math.sin((a * Math.PI) / 180), C - r * Math.cos((a * Math.PI) / 180)];
-      const fills = ['#10b981', '#059669', '#3b82f6', '#2563eb', '#0d9488', '#1d4ed8', '#0ea5e9'];
-      const slices = SECS.map(([id, label], i) => {
-        const a0 = i * step + 1.2, a1 = (i + 1) * step - 1.2, mid = i * step + step / 2;
-        const [x0, y0] = pt(r1, a0), [x1, y1] = pt(r1, a1), [x2, y2] = pt(r0, a1), [x3, y3] = pt(r0, a0);
-        const rot = mid - 90, flip = Math.cos((rot * Math.PI) / 180) < 0;
-        return `<g class="slice" tabindex="0" role="link" aria-label="${label}" data-sec="${id}">
-          <path d="M${x0} ${y0} A${r1} ${r1} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 0 0 ${x3} ${y3}Z" fill="${fills[i % fills.length]}" stroke="#060911" stroke-width="5" stroke-linejoin="round"/>
-          <g transform="translate(${C} ${C}) rotate(${flip ? rot + 180 : rot})"><text x="${flip ? -(r0 + r1) / 2 : (r0 + r1) / 2}" text-anchor="middle" dominant-baseline="central">${label.toUpperCase()}</text></g></g>`;
-      }).join('');
-      const ticks = Array.from({ length: 36 }, (_, i) => { const [a, b] = pt(283, i * 10), [c, d] = pt(293, i * 10); return `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="#00e5b4" stroke-opacity=".6" stroke-width="2"/>`; }).join('');
-      $('#wheel').innerHTML = `<svg viewBox="0 0 600 600" role="navigation" aria-label="Secciones de la guía">
-        <circle cx="300" cy="300" r="296" fill="#11192c"/><circle cx="300" cy="300" r="276" fill="#060911"/>${ticks}${slices}
-        <circle cx="300" cy="300" r="52" fill="#11192c"/><circle cx="300" cy="300" r="9" fill="#00e5b4"/></svg>`;
-      document.querySelectorAll('.slice').forEach((g) => {
-        const go = () => { location.hash = '#/guia/' + g.dataset.sec; };
-        g.onclick = go; g.onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go());
-      });
-    }
-
-    if ($('#marq')) {
-      const words = ['4 Grupos: Alpha · Beta · Gamma · Omega', 'Una ruta, una oportunidad', 'Si cae, se queda', 'Pokémon Negro 2', 'Todo el server lo ve'];
-      const row = words.map((w) => `<span>${w}</span><span>✦</span>`).join('');
-      $('#marq').innerHTML = row + row;
-    }
-
-    if ($('#subnav')) {
-      $('#subnav').innerHTML = SECS.map(([id, l]) => `<a href="#/guia/${id}" data-sec="${id}">${l}</a>`).join('');
-    }
-  })();
-  // ---------- Router ----------
   const html = document.documentElement;
-  let lastView = null;
-  function drawTopnav(view) {
-    const lk = view === 'guia'
-      ? [['#/', 'Inicio'], ['#/guia', 'La guía'], ['#/guia/clasificacion', '4 Grupos']]
-      : [['#/guia', lockeName()], ['#/guia/capturas', 'Capturas'], ['#/guia/muertos', 'Muertos'], ['#/guia/clasificacion', '4 Grupos']];
-    $('#topnav').innerHTML = lk.map(([h, t]) => `<a href="${h}">${esc(t)}</a>`).join('');
-  }
   function route() {
     const [v, sec] = location.hash.replace(/^#\/?/, '').split('/');
     const guia = v === 'guia';
-    const view = guia ? 'guia' : 'home';
-    const changed = view !== lastView;
-    html.dataset.view = view;
-    $('#view-home').hidden = guia; $('#view-guia').hidden = !guia;
-    if (changed) drawTopnav(view);
-    if (guia) {
-      const t = sec && $('#g-' + sec);
-      requestAnimationFrame(() => {
-        if (t) t.scrollIntoView({ behavior: changed ? 'instant' : 'smooth' });
-        else if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
-      });
-      document.querySelectorAll('#subnav a').forEach((a) => a.classList.toggle('on', a.dataset.sec === sec));
-    } else if (changed) {
-      window.scrollTo({ top: 0, behavior: 'instant' });
+    html.dataset.view = guia ? 'guia' : 'home';
+    $('#view-home').hidden = guia;
+    $('#view-guia').hidden = !guia;
+    $('#topnav').innerHTML = [
+      ['#/', 'Inicio'],
+      ['#/guia/torneos', 'Torneos BO1'],
+      ['#/guia/clasificacion', '4 Grupos'],
+      ['#/guia/muertos', 'Cementerio']
+    ].map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
+    if (guia && sec && $('#g-' + sec)) {
+      requestAnimationFrame(() => $('#g-' + sec).scrollIntoView({ behavior: 'smooth' }));
     }
-    lastView = view;
+    document.querySelectorAll('#subnav a').forEach((a) => a.classList.toggle('on', a.dataset.sec === sec));
   }
   window.addEventListener('hashchange', route);
 
-  addEventListener('scroll', () => {
-    if (html.dataset.view !== 'guia') return;
-    let cur = null;
-    SECS.forEach(([id]) => { const el = $('#g-' + id); if (el && el.getBoundingClientRect().top < 160) cur = id; });
-    document.querySelectorAll('#subnav a').forEach((a) => a.classList.toggle('on', a.dataset.sec === cur));
-  }, { passive: true });
-
+  const CFG = window.CFG || {};
   ['#discordBtn', '#discordFoot'].forEach((q) => { if (CFG.discord) $(q).href = CFG.discord; else $(q).hidden = true; });
   $('#brandName').textContent = CFG.siteName || 'MegaLockeros';
   $('#brandTag').textContent = CFG.tagline || 'Comunidad de lockes';
-  document.title = `${CFG.siteName || 'MegaLockeros'} · Super N`;
   function applyTheme(t) {
     html.dataset.theme = t; $('#themeBtn').textContent = t === 'day' ? '☀ Día' : '☾ Noche';
     try { localStorage.setItem('theme', t); } catch {}
