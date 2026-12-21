@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es" data-view="home">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0814">
+  <title>MegaLockeros · Super N</title>
+  <meta name="description" content="Locke de Pokémon Negro 2: capturas por ruta, muertos y ranking del server.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=Inter:wght@400;500;600;700;800&family=Lilita+One&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%236d4fd8'/%3E%3Cpath d='M1 16h30' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <div class="scene" id="scene" aria-hidden="true"></div>
+
+  <header class="top" id="top">
+    <a class="brand" href="#/"><span class="crest"></span><span class="bt"><b id="brandName">MegaLockeros</b><small id="brandTag">Comunidad de lockes</small></span></a>
+    <nav class="topnav" id="topnav" aria-label="Principal"></nav>
+    <a class="pill discord" id="discordBtn" target="_blank" rel="noopener noreferrer">Discord ↗</a>
+    <button class="pill me" id="meBtn" type="button">Entrar</button>
+    <button class="pill theme" id="themeBtn" type="button" aria-label="Cambiar entre día y noche">☾ Noche</button>
+  </header>
+
+  <nav class="dots" id="dots" aria-label="Pantallas"><a href="#s1" data-d="s1" aria-label="Inicio"></a><a href="#s2" data-d="s2" aria-label="Super N"></a></nav>
+
+  <main id="contenido">
+    <!-- ================= INICIO ================= -->
+    <div id="view-home">
+  <main class="hero-wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="live-pill"><i></i> <span id="nextSub">POKÉMON NEGRO 2 · EN VIVO</span></div>
+        <h1 class="hero-main-title">Tu centro de mando para <span>MegaLockeros</span>.</h1>
+        <p class="hero-desc" id="s2Lead">Registra tus encuentros por ruta, mantén vivo el historial de caídos y compite en la liga del servidor en tiempo real.</p>
+        
+        <div class="hero-btns">
+          <a class="btn gold" href="#/guia">Abrir panel del Locke →</a>
+          <a class="btn line" href="#/guia/capturas">+ Registrar captura</a>
+          <button class="btn line" id="homeDeath" type="button">💀 Reportar baja</button>
+        </div>
+      </div>
+
+      <div class="dex-panel" id="pack">
+        <div class="dex-top">
+          <div class="dex-lights">
+            <span class="dex-lens"></span>
+            <span class="dex-dot r"></span>
+            <span class="dex-dot y"></span>
+            <span class="dex-dot g"></span>
+          </div>
+          <span class="dex-badge">● SISTEMA ACTIVO</span>
+        </div>
+        <div class="dex-body" id="packBack"></div>
+      </div>
+    </div>
+
+    <div class="tramos-box">
+      <div class="tramos-head">
+        <h3 id="s2Title">Progreso por zonas de Teselia</h3>
+        <span class="mono" id="nextName">SUPER N</span>
+      </div>
+      <div class="progress"><i id="s2Bar"></i></div>
+      <div class="tiles" id="tiles"></div>
+    </div>
+
+    <div class="quick-cards">
+      <a class="qcard" href="#/guia">
+        <div class="qcard-top"><span>MÓDULO 01</span><span>→</span></div>
+        <b>Guía y Normas</b>
+        <span>Reglas activas y nivel máximo de gimnasio.</span>
+      </a>
+      <a class="qcard" href="#/guia/capturas">
+        <div class="qcard-top"><span>MÓDULO 02</span><span>→</span></div>
+        <b>Mapa de Capturas</b>
+        <span>Control ruta por ruta de todos los jugadores.</span>
+      </a>
+      <a class="qcard" href="#/guia/muertos">
+        <div class="qcard-top"><span>MÓDULO 03</span><span>→</span></div>
+        <b>Cementerio</b>
+        <span>Memorial de Pokémon caídos en combate.</span>
+      </a>
+      <a class="qcard" href="#/guia/clasificacion">
+        <div class="qcard-top"><span>MÓDULO 04</span><span>→</span></div>
+        <b>Tabla de Liga</b>
+        <span>Clasificación oficial y combates del server.</span>
+      </a>
+  </div>
+  </main>
+</div>
+
+    <!-- ================= GUÍA ================= -->
+    <div id="view-guia" hidden>
+      <section class="g-hero" id="g-top">
+        <div class="g-left">
+          <p class="mono">Locke · Pokémon Negro 2</p>
+          <div class="logo-n" aria-label="Super N Locke">
+            <span class="l1" data-t="SUPER N">SUPER N</span>
+            <span class="l2">✦ LOCKE ✦</span>
+          </div>
+          <h2 class="g-h">Aquí cada ruta cuenta.</h2>
+          <p class="g-p">Una captura por ruta y por jugador. Si tu Pokémon cae, se queda en el cementerio para siempre y todo el server lo ve. Esta web es la guía: elige un gajo y entra.</p>
+          <div class="g-cta"><a class="btn cream" href="#/guia/normas">Leer las normas <span>→</span></a><a class="btn outline" href="#g-wheelcap" id="seeSecs">Ver las 6 secciones</a></div>
+        </div>
+        <div class="g-right">
+          <span class="bubble">Negro 2<br><b>1 por ruta</b></span>
+          <div class="wheel" id="wheel"></div>
+          <p class="wheel-cap" id="g-wheelcap"><b>6 gajos · 6 secciones</b><br>Cada gajo abre una sección.</p>
+        </div>
+      </section>
+      <div class="marquee" aria-hidden="true"><div id="marq"></div></div>
+
+      <nav class="subnav" id="subnav" aria-label="Secciones de la guía"></nav>
+
+      <section class="gsec" id="g-normas"><header class="gh"><em>01</em><h2>Normas</h2></header><div id="lockeBox"></div></section>
+
+      <section class="gsec" id="g-capturas"><header class="gh"><em>02</em><h2>Capturas</h2></header>
+        <p class="sub">Una captura por ruta y jugador. Toca una casilla para registrarla o cambiarla.</p>
+        <div class="toolbar"><input id="routeFilter" type="search" placeholder="Buscar ruta…" aria-label="Buscar ruta"><button class="btn line small" id="addRoute" type="button">+ Zona personalizada</button></div>
+        <div id="capGrid" class="cap-wrap"></div>
+      </section>
+
+    
+      <section class="gsec" id="g-muertos"><header class="gh"><em>04</em><h2>Muertos</h2></header>
+        <p class="sub">Alguien sube al caído y le sale a todo el server. Que descanse.</p>
+        <div class="toolbar"><button class="btn gold" id="addDeath" type="button">+ Subir un muerto</button><span class="count" id="deathCount"></span></div>
+        <div id="graves" class="graves"></div>
+      </section>
+
+      <section class="gsec" id="g-clasificacion"><header class="gh"><em>05</em><h2>Clasificación</h2></header>
+        <p class="sub">Victoria = 3 puntos, derrota = 0. Aquí no hay empates.</p>
+        <div class="toolbar"><button class="btn gold" id="addMatch" type="button">+ Registrar combate</button></div>
+        <div id="groupsGrid" class="groups-grid"></div>
+      </section>
+
+      <section class="gsec" id="g-calendario"><header class="gh"><em>06</em><h2>Calendario</h2></header>
+        <p class="sub">Jornadas todos contra todos. Pulsa al ganador para cerrar el combate.</p>
+        <div class="toolbar"><button class="btn line small" id="genCal" type="button">Generar calendario</button><button class="btn line small danger" id="clearCal" type="button">Borrar combates</button></div>
+        <div class="card"><div id="fixtures"></div></div>
+      </section>
+
+      <footer class="foot"><p><a class="dlink" id="discordFoot" target="_blank" rel="noopener noreferrer">Únete al Discord de MegaLockeros ↗</a></p><p>Comunidad de fans sin ánimo de lucro. Pokémon y sus nombres son marcas de Nintendo, Creatures y Game Freak. Esta web no reparte ROMs.</p></footer>
+    </div>
+  </main>
+
+  <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/config.js"></script>
+  <script src="/routes.js"></script>
+  <script src="/scene.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
