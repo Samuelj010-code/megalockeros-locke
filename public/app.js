@@ -209,10 +209,12 @@
     $('#adminBtn').style.borderColor = adminPin ? 'var(--gold)' : '';
     if ($('#adminTourTools')) $('#adminTourTools').hidden = !adminPin;
 
-    renderHome();
+       renderHome();
     renderTournament();
     renderLeague();
     renderGraves();
+    renderMyMatches();
+
   }
 
   // ---------- Inicio ----------
@@ -585,11 +587,165 @@
     }));
   }
 
+  // ---------- 04 Combates Individuales + Control Admin ----------
+  let adminMatchPlayer = 'ALL';
+
+  function renderMyMatches() {
+    const grid = $('#myMatchesGrid');
+    const subEl = $('#matchSub');
+    const filterEl = $('#adminMatchFilter');
+    const countEl = $('#myMatchCount');
+    if (!grid) return;
+
+    if (adminPin && filterEl) {
+      filterEl.hidden = false;
+      const sortedPlayers = [...S.players].sort((a, b) => a.name.localeCompare(b.name));
+      filterEl.innerHTML = `<option value="ALL">🛡️ Todos los jugadores (${S.matches.length})</option>` +
+        sortedPlayers.map((p) => {
+          const n = S.matches.filter((m) => m.a === p.id || m.b === p.id).length;
+          return `<option value="${p.id}" ${adminMatchPlayer === p.id ? 'selected' : ''}>${esc(p.name)} · Grupo ${esc(p.group)} (${n})</option>`;
+        }).join('');
+      if (adminMatchPlayer !== 'ALL' && !pl(adminMatchPlayer)) adminMatchPlayer = 'ALL';
+      filterEl.value = adminMatchPlayer;
+      filterEl.onchange = () => { adminMatchPlayer = filterEl.value; renderMyMatches(); };
+    } else if (filterEl) {
+      filterEl.hidden = true;
+    }
+
+    let list = [];
+    const targetId = adminPin ? (adminMatchPlayer === 'ALL' ? null : adminMatchPlayer) : me;
+
+    if (adminPin) {
+      list = targetId ? S.matches.filter((m) => m.a === targetId || m.b === targetId) : S.matches;
+      if (subEl) subEl.textContent = targetId
+        ? `Vista Admin: combates de ${pl(targetId)?.name || 'jugador'}. Marca realizado, resultado y guarda cambios.`
+        : 'Vista Admin: todos los combates. Filtra por jugador, marca realizado, resultado y guarda cambios.';
+    } else if (me && pl(me)) {
+      list = S.matches.filter((m) => m.a === me || m.b === me);
+      if (subEl) subEl.textContent = `Tus enfrentamientos individuales, ${pl(me).name}.`;
+    } else {
+      if (subEl) subEl.textContent = 'Inicia sesión para ver tus combates asignados.';
+      if (countEl) countEl.textContent = '';
+      grid.innerHTML = '<div class="empty-msg" style="grid-column:1/-1">Inicia sesión arriba en <b>Entrar / Registro</b> para ver tus combates.</div>';
+      return;
+    }
+
+    if (countEl) countEl.textContent = list.length ? `${list.length} combate${list.length === 1 ? '' : 's'}` : '';
+    if (!list.length) {
+      grid.innerHTML = '<div class="empty-msg" style="grid-column:1/-1">No hay combates registrados para este jugador.</div>';
+      return;
+    }
+
+    grid.innerHTML = list.map((m) => {
+      const a = pl(m.a), b = pl(m.b);
+      const isDone = Boolean(m.winner);
+      const refId = targetId || m.a;
+      const isA = refId === m.a;
+      const meP = isA ? a : b;
+      const oppP = isA ? b : a;
+      const myPts = isA ? (m.ptsA || 0) : (m.ptsB || 0);
+      const oppPts = isA ? (m.ptsB || 0) : (m.ptsA || 0);
+
+      let badge = 'PENDIENTE';
+      let badgeCls = '';
+      if (isDone) {
+        if (targetId) {
+          const won = m.winner === targetId;
+          badge = won ? 'GANÓ' : 'PERDIÓ';
+          badgeCls = won ? 'done' : '';
+        } else {
+          badge = 'REALIZADO';
+          badgeCls = 'done';
+        }
+      }
+
+      const selVal = !m.winner ? '' : (m.winner === refId ? 'win' : 'lose');
+
+      return `<article class="bo1-card ${!isDone ? 'mine' : ''}" style="--gc:${GROUP_COLORS[m.group] || '#00e5b4'}">
+        <div class="bo1-head">
+          <span class="mono">GRUPO ${esc(m.group)} · RONDA ${m.round || 1}</span>
+          <span class="bo1-status ${badgeCls}">${badge}</span>
+        </div>
+        <div class="bo1-vs">
+          <div class="bo1-p ${m.winner === (isA ? m.a : m.b) ? 'win' : isDone ? 'lose' : ''}">
+            <span>${chip(meP)}</span>
+            <b>${myPts} pts</b>
+          </div>
+          <div class="bo1-mid">VS</div>
+          <div class="bo1-p ${m.winner === (isA ? m.b : m.a) ? 'win' : isDone ? 'lose' : ''}">
+            <span>${chip(oppP)}</span>
+            <b>${oppPts} pts</b>
+          </div>
+        </div>
+
+        ${adminPin ? `<form class="bo1-admin" data-save-match="${m.id}" data-ref="${refId}" style="flex-direction:column;gap:8px;align-items:stretch">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:13px;color:var(--text)">
+            <input type="checkbox" name="done" ${isDone ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--gold)">
+            <span>Combate ya se hizo</span>
+          </label>
+          <div class="row" style="gap:8px">
+            <div>
+              <label style="margin:0 0 4px;font-size:11px">Resultado (${esc(meP?.name || 'Jugador')})</label>
+              <select name="outcome" style="padding:6px 8px;font-size:13px">
+                <option value="" ${selVal === '' ? 'selected' : ''}>Sin definir</option>
+                <option value="win" ${selVal === 'win' ? 'selected' : ''}>Ganó</option>
+                <option value="lose" ${selVal === 'lose' ? 'selected' : ''}>Perdió</option>
+              </select>
+            </div>
+            <div>
+              <label style="margin:0 0 4px;font-size:11px">Pts ${esc(meP?.name || 'A')} / ${esc(oppP?.name || 'B')}</label>
+              <div style="display:flex;gap:4px">
+                <input type="number" name="ptsMe" min="0" max="50" value="${myPts}" style="padding:6px;font-size:13px">
+                <input type="number" name="ptsOpp" min="0" max="50" value="${oppPts}" style="padding:6px;font-size:13px">
+              </div>
+            </div>
+          </div>
+          <button type="submit" class="btn gold small" style="width:100%;justify-content:center">💾 Guardar cambios</button>
+        </form>` : ''}
+      </article>`;
+    }).join('');
+
+    grid.querySelectorAll('[data-save-match]').forEach((f) => {
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const id = f.dataset.saveMatch;
+        const refId = f.dataset.ref;
+        const m = S.matches.find((x) => x.id === id);
+        if (!m) return;
+        const fd = new FormData(f);
+        const done = fd.get('done') === 'on';
+        const outcome = fd.get('outcome');
+        const ptsMe = Number(fd.get('ptsMe') || 0);
+        const ptsOpp = Number(fd.get('ptsOpp') || 0);
+
+        if (done && !outcome) {
+          toast('Elige si Ganó o Perdió antes de guardar', true);
+          return;
+        }
+        const isA = refId === m.a;
+        const oppId = isA ? m.b : m.a;
+        let winner = null;
+        if (done && outcome === 'win') winner = refId;
+        if (done && outcome === 'lose') winner = oppId;
+
+        await api('PATCH', '/matches/' + id, {
+          adminPin,
+          winner,
+          ptsA: isA ? ptsMe : ptsOpp,
+          ptsB: isA ? ptsOpp : ptsMe
+        });
+        toast('Cambios del combate guardados');
+      };
+    });
+  }
+
+
   // ---------- Navegación ----------
   const SECS = [
     ['torneos', 'Torneos BO1'],
     ['clasificacion', 'Clasificación'],
     ['muertos', 'Cementerio']
+    ['combates', 'Combates']
   ];
   $('#subnav').innerHTML = SECS.map(([id, l]) => `<a href="#/guia/${id}" data-sec="${id}">${l}</a>`).join('');
 
@@ -605,6 +761,7 @@
       ['#/guia/torneos', 'Torneos BO1'],
       ['#/guia/clasificacion', '4 Grupos'],
       ['#/guia/muertos', 'Cementerio']
+      ['#/guia/combates', 'Combates']
     ].map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
     if (guia && sec && $('#g-' + sec)) {
       requestAnimationFrame(() => $('#g-' + sec).scrollIntoView({ behavior: 'smooth' }));
