@@ -9,7 +9,8 @@
   let me = null;
   let adminPin = null;
   let activeTourGroup = 'Alpha';
-  let seenDeaths = null;
+  let adminGravePlayer = 'ALL';
+  let adminMatchPlayer = 'ALL';
 
   try { me = localStorage.getItem('me'); } catch {}
   try { adminPin = sessionStorage.getItem('adminPin'); } catch {}
@@ -33,18 +34,13 @@
       if (j.same) return;
       S = j;
       if (me && !pl(me)) setMe(null);
-      if (seenDeaths && S.deaths.length) {
-        const fresh = S.deaths.filter((d) => !seenDeaths.has(d.id) && d.playerId !== me);
-        if (fresh[0]) toast('💀 ' + (pl(fresh[0].playerId)?.name || '?') + ' perdió a ' + fresh[0].species + ' en ' + fresh[0].route);
-      }
-      seenDeaths = new Set(S.deaths.map((d) => d.id));
       render();
     } catch {}
   }
   setInterval(refresh, 4000);
 
   const pl = (id) => S.players.find((p) => p.id === id);
-   const dot = () => '';
+  const dot = () => '';
   const chip = (p) => (p ? `<span>${esc(p.name)}</span>` : '<i>(eliminado)</i>');
 
   let tt;
@@ -99,12 +95,12 @@
       <h3>Entrar o Crear Cuenta</h3>
       <p class="count">Usa un PIN de 4 números para proteger tu usuario.</p>
       <div class="seg" style="margin-bottom:12px">
-        <label><input type="radio" name="mode" value="register" checked><span>Crear cuenta nueva</span></label>
-        <label><input type="radio" name="mode" value="login"><span>Ya tengo cuenta</span></label>
+        <label><input type="radio" name="mode" value="login" checked><span>Ya tengo cuenta</span></label>
+        <label><input type="radio" name="mode" value="register"><span>Crear cuenta nueva</span></label>
       </div>
       <label for="aname">Nombre de usuario (Discord)</label>
-      <input id="aname" name="name" maxlength="28" placeholder="Ej: Samuelj010" required>
-      <div id="grpField">
+      <input id="aname" name="name" maxlength="36" placeholder="Ej: Samuelj10" required>
+      <div id="grpField" style="display:none">
         <label for="agrp">Elige tu grupo asignado</label>
         <select id="agrp" name="group">
           ${GROUPS.map((g) => `<option value="${g}">Grupo ${g}</option>`).join('')}
@@ -209,12 +205,11 @@
     $('#adminBtn').style.borderColor = adminPin ? 'var(--gold)' : '';
     if ($('#adminTourTools')) $('#adminTourTools').hidden = !adminPin;
 
-       renderHome();
+    renderHome();
     renderTournament();
     renderLeague();
     renderGraves();
     renderMyMatches();
-
   }
 
   // ---------- Inicio ----------
@@ -231,7 +226,7 @@
     }
   }
 
-  // ---------- Torneos BO1 por Grupo ----------
+  // ---------- 01 Torneos BO1 por Grupo ----------
   function renderTournament() {
     const t = S.tournament || {};
     if ($('#tourHeader')) {
@@ -290,7 +285,6 @@
       }
     }
 
-    // Acciones Admin de Torneo
     document.querySelectorAll('[data-res-m]').forEach((btn) => {
       btn.onclick = () => {
         const m = S.matches.find((x) => x.id === btn.dataset.resM);
@@ -387,7 +381,7 @@
     }
   };
 
-  // ---------- Clasificación por Grupos ----------
+  // ---------- 02 Clasificación por Grupos ----------
   function standings(group) {
     const list = S.players.filter((p) => p.group === group);
     const t = Object.fromEntries(list.map((p) => [p.id, { p, pj: 0, g: 0, d: 0, pts: 0 }]));
@@ -430,17 +424,18 @@
     }).join('');
   }
 
-  // ---------- Cementerio (Solo muertes indicando ruta) ----------
-     let PKMN_LIST = null;
+  // ---------- 03 Cementerio Individual + Vista Admin ----------
+  let PKMN_LIST = null;
   async function loadPokemonList() {
     if (PKMN_LIST && PKMN_LIST.length) return PKMN_LIST;
     try {
-            const r = await fetch('https://pokeapi.co' + '/api/v2/pokemon?limit=1025');
+      const r = await fetch('https://pokeapi.co' + '/api/v2/pokemon?limit=1025');
       const j = await r.json();
       PKMN_LIST = j.results.map((p, i) => ({
         num: String(i + 1).padStart(4, '0'),
         name: p.name.charAt(0).toUpperCase() + p.name.slice(1).replace(/-/g, ' ')
       }));
+      renderGraves();
     } catch { PKMN_LIST = []; }
     return PKMN_LIST;
   }
@@ -455,7 +450,7 @@
     const routeOptions = (window.ROUTES || []).flatMap((z) => z.items).map((r) => `<option value="${esc(r)}">`).join('');
     openDlg(`
       <h3>💀 Registrar Pokémon Muerto</h3>
-      <p class="count">Se publicará en el cementerio a nombre de <b>${esc(pl(me).name)}</b>.</p>
+      <p class="count">Se publicará en tu cementerio personal (<b>${esc(pl(me).name)}</b>).</p>
       <div class="row">
         <div class="pk-wrap">
           <label for="ds">Pokémon *</label>
@@ -508,11 +503,10 @@
     inp.onfocus = showMatches;
     inp.onblur = () => setTimeout(() => { drop.hidden = true; }, 150);
   }
-
-
   $('#addDeath').onclick = openDeath;
   if ($('#homeDeath')) $('#homeDeath').onclick = openDeath;
-   function getPokeSprite(species) {
+
+  function getPokeSprite(species) {
     if (!PKMN_LIST || !species) return '';
     const clean = species.trim().toLowerCase();
     const found = PKMN_LIST.find((p) => p.name.toLowerCase() === clean);
@@ -521,8 +515,6 @@
     const host = 'r' + 'a' + 'w.' + 'githubusercontent.com';
     return ['https:/', host, 'PokeAPI', 'sprites', 'master', 'sprites', 'pokemon', id + '.png'].join('/');
   }
-
-    let adminGravePlayer = 'ALL';
 
   function renderGraves() {
     const filterEl = $('#adminGraveFilter');
@@ -588,8 +580,6 @@
   }
 
   // ---------- 04 Combates Individuales + Control Admin ----------
-  let adminMatchPlayer = 'ALL';
-
   function renderMyMatches() {
     const grid = $('#myMatchesGrid');
     const subEl = $('#matchSub');
@@ -739,12 +729,11 @@
     });
   }
 
-
   // ---------- Navegación ----------
   const SECS = [
     ['torneos', 'Torneos BO1'],
     ['clasificacion', 'Clasificación'],
-    ['muertos', 'Cementerio']
+    ['muertos', 'Cementerio'],
     ['combates', 'Combates']
   ];
   $('#subnav').innerHTML = SECS.map(([id, l]) => `<a href="#/guia/${id}" data-sec="${id}">${l}</a>`).join('');
@@ -760,7 +749,7 @@
       ['#/', 'Inicio'],
       ['#/guia/torneos', 'Torneos BO1'],
       ['#/guia/clasificacion', '4 Grupos'],
-      ['#/guia/muertos', 'Cementerio']
+      ['#/guia/muertos', 'Cementerio'],
       ['#/guia/combates', 'Combates']
     ].map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
     if (guia && sec && $('#g-' + sec)) {

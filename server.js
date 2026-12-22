@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BIN_ID = '6b2a8d9b20bef432c73f31e8';
-const API_KEY = '$2a$10$QW9e19.ZF2K2LcHfdBQvgOqK1F/uPfBgWcvApsegqTufmhcYC9fDC';
+const API_KEY = '$2a$10$QW9el9.ZF2K2LcHfdBQvgOqK1F/uPfBgWcvApsegqTufmhcYC9fDC';
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
@@ -25,6 +25,7 @@ const INITIAL_PLAYERS = [
   { id: 'p09', name: 'Torosaurio-valiente544 simiol89', group: 'Alpha', pin: '2734' },
   { id: 'p10', name: 'Tomaxi', group: 'Alpha', pin: '7601' },
   { id: 'p11', name: 'Nicobulba777', group: 'Alpha', pin: '4093' },
+  { id: 'p45', name: 'Deemo', group: 'Alpha', pin: '5831' },
   // Grupo Beta
   { id: 'p12', name: 'Jfsn', group: 'Beta', pin: '9857' },
   { id: 'p13', name: 'Jam45es', group: 'Beta', pin: '8204' },
@@ -37,6 +38,7 @@ const INITIAL_PLAYERS = [
   { id: 'p20', name: 'Kingajavi', group: 'Beta', pin: '7941' },
   { id: 'p21', name: 'Tiosanto', group: 'Beta', pin: '4268' },
   { id: 'p22', name: 'Killandox', group: 'Beta', pin: '8375' },
+  { id: 'p46', name: 'Samuelj10', group: 'Beta', pin: '2547' },
   // Grupo Gamma
   { id: 'p23', name: '.awebo', group: 'Gamma', pin: '3129' },
   { id: 'p24', name: 'Iam_duque', group: 'Gamma', pin: '5406' },
@@ -267,13 +269,16 @@ async function start() {
   const remote = await cloudGet();
   if (remote) {
     MEMORY_DB = remote;
+    INITIAL_PLAYERS.forEach((ip) => {
+      if (!MEMORY_DB.players.some((x) => x.name.toLowerCase() === ip.name.toLowerCase())) {
+        MEMORY_DB.players.push(ip);
+      }
+    });
     if (!Array.isArray(MEMORY_DB.matches) || MEMORY_DB.matches.length === 0) {
       MEMORY_DB.matches = buildOfficialMatches(MEMORY_DB.players);
-      writeDb(MEMORY_DB);
-      console.log('69 combates oficiales cargados en JSONBin.');
-    } else {
-      console.log('Datos cargados desde JSONBin en la nube.');
     }
+    writeDb(MEMORY_DB);
+    console.log('Datos sincronizados con JSONBin en la nube.');
   } else {
     writeDb(MEMORY_DB);
   }
