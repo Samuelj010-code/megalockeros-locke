@@ -98,17 +98,18 @@
     </section>
 
     <!-- 03 MUERTOS -->
+       <!-- 03 MUERTOS -->
     <section class="gsec" id="g-muertos">
       <header class="gh"><em>03</em><h2>Cementerio</h2></header>
-      <p class="sub">Registra aquí tus Pokémon debilitados indicando la ruta exacta donde cayeron.</p>
+      <p class="sub" id="graveSub">Tus Pokémon debilitados indicando la ruta exacta donde cayeron.</p>
       <div class="toolbar">
         <button class="btn gold" id="addDeath" type="button">+ Registrar muerte</button>
+        <select id="adminGraveFilter" hidden style="width:auto;padding:8px 12px;border-radius:10px;background:var(--card);color:var(--text);border:1px solid var(--gold);font-weight:700"></select>
         <span class="count" id="deathCount"></span>
       </div>
       <div id="graves" class="graves"></div>
     </section>
-  </main>
-</div>
+
 
 <footer class="foot">
   <p>MegaLockeros · Pokémon Negro 2 · <a class="dlink" id="discordFoot" target="_blank" rel="noopener">Discord oficial</a></p>

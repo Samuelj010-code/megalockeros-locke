@@ -520,13 +520,50 @@
     return ['https:/', host, 'PokeAPI', 'sprites', 'master', 'sprites', 'pokemon', id + '.png'].join('/');
   }
 
+    let adminGravePlayer = 'ALL';
+
   function renderGraves() {
-    $('#deathCount').textContent = S.deaths.length ? `${S.deaths.length} baja${S.deaths.length === 1 ? '' : 's'}` : '';
-    if (!S.deaths.length) {
-      $('#graves').innerHTML = '<div class="empty-msg" style="grid-column:1/-1">Aún no hay bajas registradas en el cementerio.</div>';
+    const filterEl = $('#adminGraveFilter');
+    const subEl = $('#graveSub');
+
+    if (adminPin && filterEl) {
+      filterEl.hidden = false;
+      const sortedPlayers = [...S.players].sort((a, b) => a.name.localeCompare(b.name));
+      filterEl.innerHTML = `<option value="ALL">🛡️ Todos los jugadores (${S.deaths.length})</option>` +
+        sortedPlayers.map((p) => {
+          const n = S.deaths.filter((d) => d.playerId === p.id).length;
+          return `<option value="${p.id}" ${adminGravePlayer === p.id ? 'selected' : ''}>${esc(p.name)} · Grupo ${esc(p.group)} (${n})</option>`;
+        }).join('');
+      if (adminGravePlayer !== 'ALL' && !pl(adminGravePlayer)) adminGravePlayer = 'ALL';
+      filterEl.value = adminGravePlayer;
+      filterEl.onchange = () => { adminGravePlayer = filterEl.value; renderGraves(); };
+    } else if (filterEl) {
+      filterEl.hidden = true;
+    }
+
+    let list = [];
+    if (adminPin) {
+      list = adminGravePlayer === 'ALL' ? S.deaths : S.deaths.filter((d) => d.playerId === adminGravePlayer);
+      if (subEl) subEl.textContent = adminGravePlayer === 'ALL'
+        ? 'Vista de Administrador: mostrando el cementerio de todos los participantes.'
+        : `Vista de Administrador: cementerio individual de ${pl(adminGravePlayer)?.name || 'jugador'}.`;
+    } else if (me && pl(me)) {
+      list = S.deaths.filter((d) => d.playerId === me);
+      if (subEl) subEl.textContent = `Cementerio personal de ${pl(me).name}.`;
+    } else {
+      if (subEl) subEl.textContent = 'Inicia sesión para ver y registrar tus Pokémon caídos.';
+      $('#deathCount').textContent = '';
+      $('#graves').innerHTML = '<div class="empty-msg" style="grid-column:1/-1">Inicia sesión arriba en <b>Entrar / Registro</b> para ver tu cementerio individual.</div>';
       return;
     }
-    $('#graves').innerHTML = S.deaths.map((d) => {
+
+    $('#deathCount').textContent = list.length ? `${list.length} baja${list.length === 1 ? '' : 's'}` : '';
+    if (!list.length) {
+      $('#graves').innerHTML = '<div class="empty-msg" style="grid-column:1/-1">No hay bajas registradas en este cementerio.</div>';
+      return;
+    }
+
+    $('#graves').innerHTML = list.map((d) => {
       const p = pl(d.playerId);
       const canDel = adminPin || (me && d.playerId === me);
       const date = new Date(d.ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
@@ -538,15 +575,16 @@
         ${d.nick ? `<div class="nick">“${esc(d.nick)}”</div>` : ''}
         <div class="meta"><b>Ruta: ${esc(d.route || 'Desconocida')}</b>${d.level ? ' · Nv. ' + d.level : ''}</div>
         ${d.cause ? `<p class="cause">“${esc(d.cause)}”</p>` : ''}
-        <span class="by">${chip(p)}</span>
+        ${adminPin ? `<span class="by">${chip(p)}</span>` : ''}
         <div class="meta">${date}</div>
       </article>`;
     }).join('');
+
     document.querySelectorAll('[data-del-death]').forEach((b) => (b.onclick = async () => {
       if (confirm('¿Eliminar este registro del cementerio?')) await api('DELETE', '/deaths/' + b.dataset.delDeath);
     }));
-    }
-    
+  }
+
   // ---------- Navegación ----------
   const SECS = [
     ['torneos', 'Torneos BO1'],
